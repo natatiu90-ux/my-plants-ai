@@ -418,6 +418,22 @@ export class PlantRepository {
     await this.syncSoilCheckReminder(plantId);
   }
 
+  async clearLegacyPhotoAction(plantId: string) {
+    const { error } = await this.supabase.from("plants").update({ next_action: "none" })
+      .eq("id", plantId).eq("user_id", this.user.id).eq("next_action", "take_photo");
+    assertNoError(error);
+  }
+
+  // Photo/recovery assessments own the visual status, not the soil schedule.
+  async updateVisualStatus(plantId: string, status: Plant["status"]) {
+    const { error } = await this.supabase
+      .from("plants")
+      .update({ status })
+      .eq("id", plantId)
+      .eq("user_id", this.user.id);
+    assertNoError(error);
+  }
+
   async updateRecommendationState(
     plantId: string,
     input: {

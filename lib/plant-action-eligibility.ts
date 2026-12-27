@@ -1,5 +1,6 @@
 import type { TranslationKey } from "@/i18n/dictionaries";
-import type { Plant, PlantAction, PlantHypothesisResolution } from "@/types/plant";
+import { followUpIsDue } from "./plant-follow-ups";
+import type { Plant, PlantAction, PlantHypothesisResolution, PlantFollowUp } from "@/types/plant";
 
 type CareActionType = "water" | "check_soil" | "take_photo" | "observe" | "none";
 type CareActionStatus = "due" | "upcoming" | "completed" | "blocked" | "none";
@@ -111,8 +112,12 @@ export function deriveCareActionState(
   plant: Plant,
   hypothesisResolutions: PlantHypothesisResolution[],
   today = new Date(),
-  options: { isCareDataReady?: boolean } = {}
+  options: { isCareDataReady?: boolean; photoFollowUps?: PlantFollowUp[] } = {}
 ): DerivedCareActionState {
+  // Legacy photo recommendations shared nextAction; with independent photo tasks
+  // the plant row only represents soil care.
+  const legacyPhoto = plant.nextAction === "take_photo" && options.photoFollowUps !== undefined;
+  if (legacyPhoto) plant = { ...plant, nextAction: null };
   if ((plant.nextAction === "check_soil" || plant.nextAction === "water" || hasScheduledSoilCheckDue(plant, today)) && options.isCareDataReady === false) {
     return {
       actionType: "check_soil",
@@ -163,13 +168,14 @@ export function deriveCareActionState(
     };
   }
 
-  if (eligibleAction === "take_photo") {
+  const duePhoto = options.isCareDataReady === false ? undefined : options.photoFollowUps?.filter((f) => f.taskType === "add_photo" && followUpIsDue(f, today)).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
+  if (eligibleAction === "take_photo" || duePhoto) {
     return {
       actionType: "take_photo",
       status: "due",
       cardVisualState: "action_required",
       isActionable: true,
-      dueAt: nextCheckAt,
+      dueAt: duePhoto?.dueAt.slice(0, 10) ?? nextCheckAt,
       labelKey: "actions.take_photo",
       cardBadgeKey: "status.takePhoto",
       cardMessageKey: "careAction.photoDue",
@@ -232,4 +238,5 @@ export function isDueCareActionState(careAction: DerivedCareActionState) {
 
   return careAction.isActionable && careAction.status === "due" && careAction.actionType !== "none";
 }
+
 

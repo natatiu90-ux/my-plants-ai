@@ -163,12 +163,12 @@ export function HomeScreen() {
       states.set(
         plant.id,
         deriveCareActionState(plant, getPlantHypothesisResolutions(plant.id), new Date(), {
-          isCareDataReady: secondaryDataReady
+          isCareDataReady: secondaryDataReady, photoFollowUps: getAllPlantFollowUps(plant.id)
         })
       );
     });
     return states;
-  }, [getPlantHypothesisResolutions, scopedPlants, secondaryDataReady]);
+  }, [getPlantHypothesisResolutions, getAllPlantFollowUps, scopedPlants, secondaryDataReady]);
   const healthByPlantId = useMemo(() => new Map(scopedPlants.map((plant) => [plant.id, derivePlantHealthStatus({ plant, analysis: getPlantAnalysis(plant.id), milestones: getPlantMilestones(plant.id), followUps: getAllPlantFollowUps(plant.id), careActionState: careActionByPlantId.get(plant.id) }).status])), [scopedPlants, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, careActionByPlantId]);
   const plants = useMemo(() => {
     const priority = { action_needed: 0, needs_attention: 1, adapting: 2, watch: 3, healthy: 4 };

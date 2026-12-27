@@ -1,5 +1,5 @@
 import { addDays, toDateKey } from "./date-format";
-import type { Plant, PlantFollowUp, PlantFollowUpReason, PlantFollowUpResult, PlantFollowUpTaskType, PlantMilestone } from "../types/plant";
+import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantFollowUpReason, PlantFollowUpResult, PlantFollowUpTaskType, PlantMilestone } from "../types/plant";
 
 export const FOLLOW_UP_REMINDER_TYPE = "follow_up_task";
 export const DEFAULT_FOLLOW_UP_TASK_TYPE: PlantFollowUpTaskType = "add_photo";
@@ -62,6 +62,7 @@ export function reasonForAnalysis(plant: Plant, rawResult: unknown): PlantFollow
     return "species_uncertain";
   }
 
+  if (raw.nextAction === "take_photo") return "species_uncertain";
   if (plantStatus === "healthy" || (!plantStatus && plant.status === "healthy")) {
     return "stable";
   }
@@ -141,8 +142,50 @@ export function canFinishRecovery(rawAnalysis: unknown, followUps: PlantFollowUp
   return previous?.result === "stable" || previous?.result === "improved";
 }
 
-export function nextReasonAfterPhotoCheck(reason: PlantFollowUpReason, raw: unknown, followUps: PlantFollowUp[], milestones: PlantMilestone[]): PlantFollowUpReason {
+export function nextReasonAfterPhotoCheck(reason: PlantFollowUpReason, raw: unknown, followUps: PlantFollowUp[], milestones: PlantMilestone[], now = new Date()): PlantFollowUpReason {
   if (classifyPlantCheckinResult(raw) === "worse") return "recovery_monitoring";
-  if (isRecoveryFollowUpReason(reason) && canFinishRecovery(raw, followUps, milestones)) return "stable";
+  if (isRecoveryFollowUpReason(reason) && canFinishRecovery(raw, followUps, milestones, now)) return "stable";
   return reason;
+}
+
+
+// Older databases may have no photo tasks even though the analysis and
+// milestone history is saved. Reconstruct the photo-only calendar from that
+// history, without changing plant rows or sending synthetic IDs to Supabase.
+export function isDerivedPhotoFollowUp(followUp: Pick<PlantFollowUp, "id">) {
+  return followUp.id.startsWith("derived-photo:");
+}
+
+export function effectivePhotoFollowUps(plant: Plant, stored: PlantFollowUp[], analyses: PlantAnalysisRecord[], milestones: PlantMilestone[], ready = true): PlantFollowUp[] {
+  const persisted = stored.filter((f) => f.plantId === plant.id);
+  if (persisted.length || !ready) return persisted;
+  const events = [
+    ...milestones.filter((m) => m.plantId === plant.id && reasonForMilestone(m.type)).map((m) => ({ date: m.eventDate ?? m.createdAt, id: m.id, reason: reasonForMilestone(m.type)!, analysis: undefined as PlantAnalysisRecord | undefined })),
+    ...analyses.filter((a) => a.plantId === plant.id).map((a) => ({ date: a.createdAt, id: a.id, reason: reasonForAnalysis({ ...plant, status: a.condition }, a.rawResult), analysis: a }))
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  let active: PlantFollowUp | undefined;
+  const completed: PlantFollowUp[] = [];
+  for (const event of events) {
+    const raw = event.analysis?.rawResult;
+    const date = event.date;
+    const base = new Date(`${date.slice(0, 10)}T12:00:00`);
+    const make = (reason: PlantFollowUpReason, dueAt: string): PlantFollowUp => ({
+      id: `derived-photo:${event.id}`, plantId: plant.id, reason, taskType: "add_photo",
+      dueAt, status: "scheduled", completedPhotoIds: [], createdAt: date
+    });
+    if (raw?.analysisMode === "plant_checkin") {
+      const result = classifyPlantCheckinResult(raw);
+      const reason = active?.reason ?? event.reason ?? "stable";
+      const nextReason = nextReasonAfterPhotoCheck(reason, raw, completed, milestones.filter((m) => (m.eventDate ?? m.createdAt).slice(0, 10) <= date.slice(0, 10)), base);
+      completed.unshift({
+        ...(active ?? make(reason, date.slice(0, 10))),
+        status: "completed", result, updatedAt: date,
+        summary: raw.photoComparison?.message, comparison: raw.photoComparison
+      });
+      active = make(nextReason, nextFollowUpDate(nextReason, result, base));
+    } else if (event.reason && (!active || isRecoveryFollowUpReason(event.reason) || !isRecoveryFollowUpReason(active.reason))) {
+      active = make(event.reason, dueAtForFollowUp(event.reason, base));
+    }
+  }
+  return [...(active ? [active] : []), ...completed];
 }

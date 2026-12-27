@@ -1,5 +1,5 @@
 import { isDueCareActionState } from "./plant-action-eligibility";
-import { followUpIsDue } from "./plant-follow-ups";
+import { classifyPlantCheckinResult, followUpIsDue } from "./plant-follow-ups";
 import { isNormalPigmentationObservation } from "./plant-visual-evidence";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
@@ -253,6 +253,16 @@ export function derivePlantHealthStatus(input: {
     if (plant.status === "check_soon") {
       return healthMeta("watch", "persisted_status_during_care_context_loading");
     }
+  }
+
+  // Photo quality alone is not worsening or an urgent care intervention.
+  // The due photo task is separately represented in careActionState.
+  if (analysis?.rawResult?.analysisMode === "plant_checkin" &&
+      classifyPlantCheckinResult(analysis.rawResult) === "unclear" &&
+      (analysis.nextAction === "take_photo" || analysis.rawResult.nextAction === "take_photo")) {
+    if (plant.status === "needs_attention") return healthMeta("needs_attention", "persisted_concern");
+    if (recoveryContext) return healthMeta("adapting", "unclear_photo_during_recovery");
+    return healthMeta(plant.status === "healthy" ? "healthy" : "watch", "unclear_photo_no_new_health_evidence");
   }
 
   if (aiStatus === "healthy" && recoveryContext) {

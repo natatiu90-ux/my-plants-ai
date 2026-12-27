@@ -106,3 +106,51 @@ test('new plant uses persisted analysis ID, not a synthetic local ID', () => {
  assert.match(addPlant, /analyses: \[\.\.\.\(analysisRecord \? \[analysisRecord\]/);
  assert.doesNotMatch(addPlant, /id: `\$\{plant\.id\}-analysis-/);
 });
+
+const {initialSoilSchedule,recommendationSoilSchedule} = await import('../lib/plant-care-schedule.ts');
+const {effectivePhotoFollowUps,isDerivedPhotoFollowUp} = await import('../lib/plant-follow-ups.ts');
+const fixedDate = new Date(2026,11,27,12);
+const watered = {...plant,lastWateredAt:'2026-12-27',lastSoilCheckedAt:'2026-12-27',lastSoilResult:'dry',nextAction:null,nextCheckAt:'2026-12-30',notificationDueCycleKey:'existing-cycle'};
+const unclearPhoto = {...raw,plantStatus:'needs_attention',nextAction:'take_photo',photoComparison:{reliableComparison:false}};
+test('P1: initial photo request cannot become a soil reminder or direct watering',()=>{
+ assert.deepEqual(initialSoilSchedule('take_photo',14,undefined,fixedDate),{nextAction:null,nextCheckAt:'2026-12-31'});
+ assert.equal(initialSoilSchedule('water',0,undefined,fixedDate).nextAction,'check_soil');
+});
+test('P1: recommendation enrichment cannot overwrite soil state with photo interval',()=>{
+ for (const action of ['take_photo','water','check_soil','none']) assert.equal(recommendationSoilSchedule(watered,{nextAction:action,nextCheckInDays:14},'plant_checkin',fixedDate),null);
+ assert.equal(recommendationSoilSchedule(watered,{nextAction:'check_soil',nextCheckInDays:14},'initial',fixedDate),null);
+ assert.equal(recommendationSoilSchedule({...plant,careScheduleStatus:'paused'},{nextAction:'check_soil',nextCheckInDays:2},'initial',fixedDate),null);
+});
+test('P1: photo check-in writes visual status only, even after watering while analysis runs',()=>{
+ const source=readFileSync(new URL('../data/PlantStore.tsx',import.meta.url),'utf8');
+ const block=source.slice(source.indexOf('const savePlantAnalysis ='),source.indexOf('const completePhotoFollowUp ='));
+ assert.match(block,/repositories\.plants\.updateVisualStatus/);
+ assert.doesNotMatch(block,/updateRecommendationState|nextCheckAt:|notificationDueCycleKey:/);
+ const repo=readFileSync(new URL('../lib/repositories/supabase-repositories.ts',import.meta.url),'utf8');
+ const api=repo.slice(repo.indexOf('async updateVisualStatus'),repo.indexOf('async updateRecommendationState'));
+ assert.match(api,/\.update\(\{ status \}\)/);assert.doesNotMatch(api,/syncSoilCheckReminder/);
+});
+test('P1: unclear photo schedules another photo in seven days, not now',()=>{
+ const latest={...analysis,id:'checkin',createdAt:'2026-12-27T12:00:00Z',nextAction:'take_photo',rawResult:unclearPhoto};
+ const milestones=[{id:'repot',plantId:'p',type:'repotted',eventDate:'2026-12-26',createdAt:'2026-12-26T12:00:00Z'}];
+ const f=effectivePhotoFollowUps(watered,[],[latest],milestones);
+ assert.equal(f[0].dueAt,'2027-01-03');assert.equal(f[0].reason,'after_repotting');assert.equal(f[1].result,'unclear');assert.equal(isDerivedPhotoFollowUp(f[0]),true);
+ const action=deriveCareActionState(watered,[],fixedDate,{photoFollowUps:f});
+ assert.equal(action.status,'upcoming');assert.equal(action.dueAt,'2026-12-30');
+ assert.equal(plantNeedsAttentionToday(action,'adapting',f,fixedDate),false);
+ assert.equal(derivePlantHealthStatus({plant:watered,analysis:latest,careActionState:action,followUps:f,milestones,now:fixedDate}).status,'adapting');
+});
+test('P1: due photo independent of soil schedule, soil/watering takes priority when both due',()=>{
+ const f=[{...recovery,dueAt:'2026-12-27'}];
+ assert.equal(deriveCareActionState(watered,[],fixedDate,{photoFollowUps:f}).actionType,'take_photo');
+ assert.equal(deriveCareActionState(watered,[],fixedDate,{photoFollowUps:f}).dueAt,'2026-12-27');
+ assert.equal(deriveCareActionState({...watered,nextCheckAt:'2026-12-27'},[],fixedDate,{photoFollowUps:f}).actionType,'check_soil');
+ assert.equal(deriveCareActionState({...watered,lastWateredAt:'2026-12-23',nextAction:'water',nextCheckAt:undefined},[],fixedDate,{photoFollowUps:f}).actionType,'water');
+});
+test('P1: stored follow-up wins over derived history and no fallback during loading',()=>{
+ assert.deepEqual(effectivePhotoFollowUps(watered,[recovery],[analysis],[],true),[recovery]);
+ assert.deepEqual(effectivePhotoFollowUps(watered,[],[analysis],[],false),[]);
+});
+test('P1: no fake recovery completion from an unclear photo-only reminder',()=>{
+ assert.equal(deriveRepeatedPhotoStatus({previousPlant:watered,incomingCondition:'needs_attention',incomingRawResult:unclearPhoto,followUps:[recovery]}),'healthy');
+});

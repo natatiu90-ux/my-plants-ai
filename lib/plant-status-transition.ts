@@ -13,6 +13,9 @@ export function deriveRepeatedPhotoStatus(input: {
   const previous = input.previousPlant.status;
   const raw = input.incomingRawResult && typeof input.incomingRawResult === "object" ? input.incomingRawResult as Record<string, unknown> : {};
   const result = classifyPlantCheckinResult(raw);
+  // An inconclusive comparison is not evidence that recovery has failed.
+  // Preserve genuine new visual concerns, but not a request for another photo.
+  if (result === "unclear" && raw.nextAction === "take_photo") return previous;
   if (input.incomingCondition === "needs_attention" || raw.plantStatus === "needs_attention" || raw.plantStatus === "action_needed" || result === "worse") return "needs_attention";
   if (result === "unclear") return previous;
   const followUps = input.followUps ?? [];

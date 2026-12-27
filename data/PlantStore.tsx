@@ -18,6 +18,7 @@ import { getNotificationSupport } from "@/lib/push-client";
 import { getCachedHomeWeatherContext } from "@/lib/weather-context";
 import {
   activeFollowUpsForPlant,
+  effectivePhotoFollowUps,
   classifyPlantCheckinResult,
   dueAtForFollowUp,
   latestCompletedFollowUpForPlant,
@@ -27,6 +28,7 @@ import {
   reasonForAnalysis,
   reasonForMilestone
 } from "@/lib/plant-follow-ups";
+import { initialSoilSchedule, recommendationSoilSchedule } from "@/lib/plant-care-schedule";
 import { deriveRepeatedPhotoStatus } from "@/lib/plant-status-transition";
 import type { HomeContext, PhotoType, Plant, PlantAnalysisRecord, PlantCareEvent, PlantFollowUp, PlantFollowUpReason, PlantHypothesis, PlantHypothesisResolution, PlantHypothesisStatus, PlantMilestone, PlantPhoto, PlantRecommendationRevision, Room, SoilCheckResult } from "@/types/plant";
 import type { LegacyRoomImportGroup } from "@/lib/home-room-context";
@@ -553,19 +555,21 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
     [state.milestones]
   );
 
+  const allEffectivePhotoFollowUps = useCallback((plantId: string) => {
+    const plant = state.plants.find((item) => item.id === plantId);
+    return plant ? effectivePhotoFollowUps(plant, state.followUps, state.analyses, state.milestones, state.secondaryDataReady) : [];
+  }, [state.plants, state.followUps, state.analyses, state.milestones, state.secondaryDataReady]);
+
   const getPlantFollowUps = useCallback(
-    (plantId: string) => activeFollowUpsForPlant(state.followUps, plantId),
-    [state.followUps]
+    (plantId: string) => activeFollowUpsForPlant(allEffectivePhotoFollowUps(plantId), plantId),
+    [allEffectivePhotoFollowUps]
   );
 
-  const getAllPlantFollowUps = useCallback(
-    (plantId: string) => state.followUps.filter((followUp) => followUp.plantId === plantId),
-    [state.followUps]
-  );
+  const getAllPlantFollowUps = allEffectivePhotoFollowUps;
 
   const getLatestCompletedFollowUp = useCallback(
-    (plantId: string) => latestCompletedFollowUpForPlant(state.followUps, plantId),
-    [state.followUps]
+    (plantId: string) => latestCompletedFollowUpForPlant(allEffectivePhotoFollowUps(plantId), plantId),
+    [allEffectivePhotoFollowUps]
   );
 
   const getPlantAnalysis = useCallback(
@@ -828,25 +832,17 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       const shouldAssignCover = photos.some((photo) => photo.isCover);
       const shouldResolvePhotoRecommendation = photos.length > 0 && state.plants.some((plant) => plant.id === plantId && plant.nextAction === "take_photo");
       if (shouldResolvePhotoRecommendation) {
-        const plant = state.plants.find((item) => item.id === plantId);
         await repositories.analyses.resolveLatestActiveRecommendation(plantId, { action: "photo_added", result: "photo_added" });
-        await repositories.plants.updateRecommendationState(plantId, {
-          status: plant?.status ?? "unknown",
-          nextAction: null,
-          nextCheckAt: plant?.nextCheckAt ?? null,
-          careScheduleStatus: plant?.careScheduleStatus
-        });
+        await repositories.plants.clearLegacyPhotoAction(plantId);
       }
 
       setState((current) => ({
         ...current,
         plants: current.plants.map((plant) =>
-          shouldResolvePhotoRecommendation && plant.id === plantId
+          shouldResolvePhotoRecommendation && plant.id === plantId && plant.nextAction === "take_photo"
             ? {
                 ...plant,
-                status: plant.status,
-                nextAction: null,
-                nextCheckAt: plant.nextCheckAt
+                nextAction: null
               }
             : plant
         ),
@@ -867,13 +863,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         throw new Error("Plant collection is not ready.");
       }
 
-      const reminderStartDate = input.lastWateredAt ? new Date(`${input.lastWateredAt}T12:00:00`) : new Date();
-      const nextCheckAt =
-        input.analysis?.nextCheckInDays != null
-          ? toDateKey(addDays(reminderStartDate, input.analysis.nextCheckInDays))
-          : input.lastWateredAt
-            ? toDateKey(addDays(reminderStartDate, 4))
-            : undefined;
+      const soilSchedule = initialSoilSchedule(input.analysis?.nextAction, input.analysis?.nextCheckInDays, input.lastWateredAt);
       let plant: Plant;
       try {
         plant = await repositories.plants.createPlant({
@@ -886,9 +876,9 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
           positionInRoom: input.positionInRoom,
           notes: input.notes,
           status: input.analysis?.condition ?? "unknown",
-          nextAction: input.analysis?.nextAction ?? null,
+          nextAction: soilSchedule.nextAction,
           lastWateredAt: input.lastWateredAt,
-          nextCheckAt,
+          nextCheckAt: soilSchedule.nextCheckAt,
           careScheduleStatus: input.lastWateredAt ? "active" : "needs_first_check",
           notificationEnabled: false
         });
@@ -1187,7 +1177,6 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         const checkInDays = currentPlant ? nextSoilCheckAfterWatering({ plant: currentPlant, room: currentRoom, weather }) : 4;
         manualWateringNextCheckAt = toDateKey(addDays(new Date(`${milestone.eventDate}T12:00:00`), checkInDays));
         await repositories.plants.updateRecommendationState(plantId, {
-          status: currentPlant?.status ?? "unknown",
           nextAction: null,
           nextCheckAt: manualWateringNextCheckAt,
           lastWateredAt: milestone.eventDate,
@@ -1345,7 +1334,6 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
               evidenceSource: "soil_check"
             });
       await repositories.plants.updateRecommendationState(plantId, {
-        status: resolution.status,
         nextAction: resolution.nextAction,
         nextCheckAt: resolution.nextCheckAt,
         lastSoilCheckedAt: checkedAt,
@@ -1374,7 +1362,6 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
           plant.id === plantId
             ? {
                 ...plant,
-                status: resolution.status,
                 nextAction: resolution.nextAction,
                 nextCheckAt: resolution.nextCheckAt ?? undefined,
                 lastSoilCheckedAt: checkedAt,
@@ -1470,7 +1457,6 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         const milestone = await upsertBaselineMilestone("watered", wateringEventDate);
         await repositories.careEvents.addCareEvent(plantId, { type: "watered", eventDate: wateringEventDate, metadata: { source: "baseline_history" } });
         await repositories.plants.updateRecommendationState(plantId, {
-          status: state.plants.find((plant) => plant.id === plantId)?.status ?? "unknown",
           nextAction: state.plants.find((plant) => plant.id === plantId)?.nextAction ?? null,
           nextCheckAt,
           lastWateredAt: wateringEventDate,
@@ -1543,10 +1529,11 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         model: input.model
       });
 
-      const previousPlant = state.plants.find((plant) => plant.id === plantId);
-      const previousAnalysis = state.analyses.find((analysis) => analysis.plantId === plantId);
-      const plantFollowUps = state.followUps.filter((followUp) => followUp.plantId === plantId);
-      const plantMilestones = state.milestones.filter((milestone) => milestone.plantId === plantId);
+      const latestState = latestStateRef.current;
+      const previousPlant = latestState.plants.find((plant) => plant.id === plantId);
+      const previousAnalysis = latestState.analyses.find((analysis) => analysis.plantId === plantId);
+      const plantMilestones = latestState.milestones.filter((milestone) => milestone.plantId === plantId);
+      const plantFollowUps = previousPlant ? effectivePhotoFollowUps(previousPlant, latestState.followUps, latestState.analyses, plantMilestones) : [];
       const nextStatus =
         previousPlant && input.analysisMode === "plant_checkin"
           ? deriveRepeatedPhotoStatus({
@@ -1558,36 +1545,22 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
               milestones: plantMilestones
             })
           : input.condition;
-      const nextCheckAt = input.nextCheckInDays != null ? toDateKey(addDays(new Date(), input.nextCheckInDays)) : undefined;
-      if (input.condition || input.nextAction !== undefined || nextCheckAt) {
-        await repositories.plants.updateRecommendationState(plantId, {
-          status: nextStatus ?? previousPlant?.status ?? "unknown",
-          nextAction: input.nextAction ?? null,
-          nextCheckAt: nextCheckAt ?? previousPlant?.nextCheckAt ?? null,
-          careScheduleStatus: nextCheckAt ? "active" : previousPlant?.careScheduleStatus,
-          notificationDueCycleKey: null
-        });
-      }
 
+      if (nextStatus && previousPlant?.status !== nextStatus) {
+        await repositories.plants.updateVisualStatus(plantId, nextStatus);
+      }
       setState((current) => ({
         ...current,
         plants: current.plants.map((plant) =>
-          plant.id === plantId
-            ? {
-                ...plant,
-                status: nextStatus ?? plant.status,
-                nextAction: input.nextAction ?? null,
-                nextCheckAt: nextCheckAt ?? plant.nextCheckAt,
-                careScheduleStatus: nextCheckAt ? "active" : plant.careScheduleStatus,
-                notificationDueCycleKey: undefined
-              }
-            : plant
+          plant.id === plantId && nextStatus ? { ...plant, status: nextStatus } : plant
         ),
         analyses: [analysisRecord, ...current.analyses]
       }));
 
-      const followUpReason = reasonForAnalysis(state.plants.find((plant) => plant.id === plantId) ?? ({ id: plantId, status: input.condition ?? "unknown" } as Plant), input.rawResult);
-      if (followUpReason && !(input.analysisMode === "plant_checkin" && plantFollowUps.some((f) => f.taskType === "add_photo" && (f.status === "scheduled" || f.status === "due")))) {
+      // Existing photo tasks are completed/rescheduled by completePhotoFollowUp.
+      // If this is an unsolicited photo, schedule a separate task, never a soil date.
+      const followUpReason = reasonForAnalysis(previousPlant ?? ({ id: plantId, status: input.condition ?? "unknown" } as Plant), input.rawResult);
+      if (followUpReason && !plantFollowUps.some((f) => f.taskType === "add_photo" && (f.status === "scheduled" || f.status === "due"))) {
         void scheduleFollowUp(plantId, followUpReason);
       }
 
@@ -1737,19 +1710,13 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       const revisionId = revisionResult.revisionId;
 
       const raw = input.structuredResult ?? {};
-      const nextAction = typeof raw.nextAction === "string" && raw.nextAction !== "none" ? (raw.nextAction as Plant["nextAction"]) : raw.nextAction === "none" ? null : undefined;
-      const nextCheckInDays = typeof raw.nextCheckInDays === "number" ? raw.nextCheckInDays : undefined;
-      const nextCheckAt = nextCheckInDays != null ? toDateKey(addDays(new Date(), nextCheckInDays)) : undefined;
       const latestPlant = latestStateRef.current.plants.find((plant) => plant.id === plantId);
-      // A recommendation revision must not undo a recorded soil check or watering schedule.
-      const preserveCareSchedule = Boolean(latestPlant && (latestPlant.lastSoilCheckedAt || latestPlant.lastWateredAt) &&
-        (latestPlant.nextAction === "water" || latestPlant.nextAction === "check_soil" || latestPlant.careScheduleStatus === "active"));
-      const updateSchedule = !preserveCareSchedule && (nextAction !== undefined || Boolean(nextCheckAt));
-      if (updateSchedule && latestPlant) {
+      const sourceAnalysis = latestStateRef.current.analyses.find((analysis) => analysis.id === input.analysisId);
+      const soilSchedule = latestPlant ? recommendationSoilSchedule(latestPlant, raw, sourceAnalysis?.rawResult?.analysisMode) : null;
+      if (soilSchedule) {
         await repositories.plants.updateRecommendationState(plantId, {
-          nextAction: nextAction === undefined ? latestPlant.nextAction : nextAction,
-          nextCheckAt: nextCheckAt ?? latestPlant.nextCheckAt ?? null,
-          careScheduleStatus: nextCheckAt ? "active" : latestPlant.careScheduleStatus,
+          ...soilSchedule,
+          careScheduleStatus: "active",
           notificationDueCycleKey: null
         });
       }
@@ -1778,12 +1745,11 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       setState((current) => ({
         ...current,
         plants: current.plants.map((plant) =>
-          plant.id === plantId && updateSchedule
+          plant.id === plantId && soilSchedule
             ? {
                 ...plant,
-                nextAction: nextAction === undefined ? plant.nextAction : nextAction,
-                nextCheckAt: nextCheckAt ?? plant.nextCheckAt,
-                careScheduleStatus: nextCheckAt ? "active" : plant.careScheduleStatus,
+                ...soilSchedule,
+                careScheduleStatus: "active",
                 notificationDueCycleKey: undefined,
                 updatedAt: now
               }

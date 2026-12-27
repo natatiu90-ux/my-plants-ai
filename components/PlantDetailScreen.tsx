@@ -20,7 +20,7 @@ import { compareMilestonesNewestFirst } from "@/lib/milestone-dates";
 import { logNavigationEvent, startNavigationLog } from "@/lib/navigation-performance";
 import { PhotoStorageRepository } from "@/lib/photo-storage";
 import { recommendationSpeciesContextFromPlant } from "@/lib/plant-detail-recovery-presentation";
-import { classifyPlantCheckinResult, followUpIsDue, followUpResultLabelKey, progressReviewMode } from "@/lib/plant-follow-ups";
+import { classifyPlantCheckinResult, isDerivedPhotoFollowUp, followUpIsDue, followUpResultLabelKey, progressReviewMode } from "@/lib/plant-follow-ups";
 import { nextPostCreationClarificationStep } from "@/lib/post-creation-clarifications";
 import { buildRecommendationContextSnapshot, changedContextSince, impactLabelKey, isRecommendationStale, isVisualEvidenceStale, reasonTypeFromChangedContext, sourceAnalysisAgeDays, type RecommendationChangedContext, type RecommendationContextSnapshot } from "@/lib/recommendation-refresh";
 import { canAutoRefreshRecommendations, recommendationRefreshReducer, recommendationRefreshStateForPlant, type RecommendationRefreshStatus } from "@/lib/recommendation-refresh-state";
@@ -439,7 +439,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   );
   const followUps = getPlantFollowUps(plantId);
   const allFollowUps = useMemo(() => getAllPlantFollowUps(plantId), [getAllPlantFollowUps, plantId]);
-  const activePhotoFollowUp = followUps[0];
+  const activePhotoFollowUp = followUps.find((followUp) => followUp.taskType === "add_photo");
   const completedPhotoFollowUp = getLatestCompletedFollowUp(plantId);
   const hypothesisResolutions = getPlantHypothesisResolutions(plantId);
   const careEvents = getPlantCareEvents(plantId);
@@ -465,7 +465,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         plantId,
         milestones,
         careEvents,
-        followUps: allFollowUps,
+        followUps: allFollowUps.filter((followUp) => !isDerivedPhotoFollowUp(followUp)),
         analyses,
         photos
       }),
@@ -559,8 +559,8 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   }, [plantId, visibleRecommendationRefreshState.status]);
 
   const careActionState = useMemo(
-    () => (plant ? deriveCareActionState(plant, hypothesisResolutions, new Date(), { isCareDataReady: secondaryDataReady }) : null),
-    [hypothesisResolutions, plant, secondaryDataReady]
+    () => (plant ? deriveCareActionState(plant, hypothesisResolutions, new Date(), { isCareDataReady: secondaryDataReady, photoFollowUps: followUps }) : null),
+    [hypothesisResolutions, plant, secondaryDataReady, followUps]
   );
   const derivedHealthStatus = useMemo(
     () => (plant ? derivePlantHealthStatus({ plant, analysis, milestones, followUps: allFollowUps, careActionState }) : null),
@@ -992,7 +992,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         ...payload.analysis,
         photoComparison
       });
-      if (followUp) {
+      if (followUp && !isDerivedPhotoFollowUp(followUp)) {
         const checkinRawResult = {
           ...payload.analysis,
           analysisMode: progressReviewMode(),
