@@ -7,29 +7,9 @@ export type RecommendationUpdateEvaluation = {
   meaningfulChangeReasons: string[];
 };
 
-function localized(value: { en?: string | null; ru?: string | null } | string | null | undefined) {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  return [value.en, value.ru].filter(Boolean).join(" ");
-}
-
 function analysisMode(analysis?: PlantAnalysisRecord) {
   const mode = analysis?.rawResult?.analysisMode;
   return typeof mode === "string" ? mode : null;
-}
-
-function textFromAnalysis(analysis?: PlantAnalysisRecord) {
-  if (!analysis) return "";
-  return [
-    localized(analysis.summary),
-    ...analysis.recommendations.map((item) => [item.type, item.priority, item.en, item.ru].filter(Boolean).join(" ")),
-    localized(analysis.rawResult?.primaryAction),
-    localized(analysis.rawResult?.actionTimeframe),
-    localized(analysis.rawResult?.statusReason),
-    localized(analysis.rawResult?.reasoning?.currentSituation)
-  ]
-    .join(" ")
-    .toLowerCase();
 }
 
 function hasItems(value: unknown) {
@@ -137,12 +117,6 @@ export function evaluateRecommendationUpdate(input: {
   const uniqueReasons = Array.from(new Set(reasons));
   if (uniqueReasons.length > 0) {
     return { decision: "refresh_required", meaningfulChangeReasons: uniqueReasons };
-  }
-
-  const reliableComparison = comparison?.reliableComparison;
-  const checkinText = textFromAnalysis(checkin);
-  if (reliableComparison === false && !checkinText) {
-    return { decision: "insufficient_data", meaningfulChangeReasons: ["comparison_unclear"] };
   }
 
   return { decision: "no_meaningful_change", meaningfulChangeReasons: [] };
