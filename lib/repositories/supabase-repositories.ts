@@ -1,5 +1,6 @@
-import { persistRecommendationRevision } from "@/lib/recommendation-revision-persistence";
 "use client";
+
+import { persistRecommendationRevision } from "@/lib/recommendation-revision-persistence";
 
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { inspectImageDisplay, readJpegExifOrientation } from "@/lib/client-image-normalization";
