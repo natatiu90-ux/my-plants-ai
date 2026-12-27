@@ -1,5 +1,5 @@
 import { registerHooks } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,4 +97,12 @@ test('P1: permission errors are not bypassed and missing RPC fails visibly',asyn
 });
 test('P1: a concurrent current-revision conflict gets one bounded retry',async()=>{
  let n=0;const res=await persistRecommendationRevision(async()=>++n===1?{data:null,error:{code:'23505',message:'plant_recommendation_revisions_one_current_idx'}}:{data:{revision_id:'r',created:true},error:null},{});assert.equal(n,2);assert.equal(res.revisionId,'r');
+});
+
+test('new plant uses persisted analysis ID, not a synthetic local ID', () => {
+ const source = readFileSync(new URL('../data/PlantStore.tsx', import.meta.url), 'utf8');
+ const addPlant = source.slice(source.indexOf('const addPlant = useCallback'), source.indexOf('const addPlant = useCallback') + 18000);
+ assert.match(addPlant, /analysisRecord = await runPostCreateStage\("save_analysis"/);
+ assert.match(addPlant, /analyses: \[\.\.\.\(analysisRecord \? \[analysisRecord\]/);
+ assert.doesNotMatch(addPlant, /id: `\$\{plant\.id\}-analysis-/);
 });

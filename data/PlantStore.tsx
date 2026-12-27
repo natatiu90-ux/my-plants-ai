@@ -906,6 +906,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
 
       let photos: PlantPhoto[] = [];
       let scheduledFollowUps: PlantFollowUp[] = [];
+      let analysisRecord: PlantAnalysisRecord | null = null;
       let postCreateStage: PlantCreationStage = "read_temporary_blob";
       try {
         photos = await repositories.photos.addPhotos(plant.id, input.photos ?? [], false);
@@ -939,7 +940,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         const analysis = input.analysis;
         if (analysis) {
           postCreateStage = "save_analysis";
-          await runPostCreateStage("save_analysis", () => repositories.analyses.addAnalysis({
+          analysisRecord = await runPostCreateStage("save_analysis", () => repositories.analyses.addAnalysis({
             plantId: plant.id,
             sourcePhotoIds: photos.map((photo) => photo.id),
             detectedSpecies: analysis.detectedSpecies,
@@ -970,22 +971,6 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             }
           }
         }
-
-        const analysisRecord: PlantAnalysisRecord | null = input.analysis
-          ? {
-              id: `${plant.id}-analysis-${Date.now()}`,
-              plantId: plant.id,
-              condition: input.analysis.condition ?? "unknown",
-              nextAction: input.analysis.nextAction ?? null,
-              summary: input.analysis.summary,
-              recommendations: Array.isArray(input.analysis.recommendations)
-                ? (input.analysis.recommendations as PlantAnalysisRecord["recommendations"])
-                : [],
-              rawResult: input.analysis.rawResult as PlantAnalysisRecord["rawResult"],
-              model: input.analysis.model ?? undefined,
-              createdAt: toDateKey(new Date())
-            }
-          : null;
 
         setState((current) => ({
           ...current,
