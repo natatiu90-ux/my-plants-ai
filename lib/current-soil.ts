@@ -15,3 +15,10 @@ export function currentSoil(plant: Plant | undefined, events: PlantCareEvent[], 
       (laterCheck && r.userResult === plant.lastSoilResult && r.resolvedAt.slice(0, 10) >= watered))
   };
 }
+
+// A future check is routine. Do not revive a pre-watering soil hypothesis
+// from generic photo copy after currentSoil has superseded the old reading.
+export function soilQuestionSettled(plant: Pick<Plant,"lastWateredAt"|"lastSoilCheckedAt"|"lastSoilResult">, phase?: string) {
+  return (phase === "upcoming" || phase === "completed") &&
+    Boolean((plant.lastWateredAt && !plant.lastSoilCheckedAt) || plant.lastSoilResult === "slightly_damp");
+}

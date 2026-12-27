@@ -57,3 +57,11 @@ test("A supported concern changes healthy to watch without creating a watering t
   const analysis={createdAt:"2026-12-27",condition:"healthy",nextAction:null,recommendations:[],rawResult:{plantStatus:"healthy",hypotheses:[{type:"pests",status:"supported",confidence:0.8}]}} as unknown as PlantAnalysisRecord;
   assert.equal(derivePlantHealthStatus({plant,analysis,now}).status,"watch");
 });
+
+import { soilQuestionSettled } from "./current-soil";
+test("Upcoming soil checks do not revive the resolved dry-soil hypothesis",()=>{
+  const watered = {lastWateredAt:"2026-12-27"};
+  assert.equal(soilQuestionSettled(watered,"upcoming"),true);
+  assert.equal(soilQuestionSettled(watered,"due"),false);
+  assert.equal(soilQuestionSettled({...watered,lastSoilCheckedAt:"2026-12-28",lastSoilResult:"very_wet"},"upcoming"),false);
+});

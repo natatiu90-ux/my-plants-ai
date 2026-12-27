@@ -1,4 +1,5 @@
 "use client";
+import { soilQuestionSettled } from "@/lib/current-soil";
 
 import { translated } from "@/lib/analysis-locale";
 import { useMemo, useState } from "react";
@@ -403,6 +404,7 @@ export function PlantAnalysisSection({
     const drainageMentioned = includesAny(combinedText, ["drainage", "drain", "дренаж", "отверст"]);
     const rootMentioned = includesAny(combinedTextWithoutUncertainty, ["root", "roots", "корн"]);
     const soilCheckedToday = [plant.lastSoilCheckedAt, plant.lastWateredAt].some(date => date && daysSince(date) === 0);
+    const settledSoil = soilQuestionSettled(plant, careActionState?.status);
     const structuredHypotheses = structuredHypothesesFrom(analysis.rawResult);
     const structuredSoil = structuredFor(structuredHypotheses, "soil_condition");
     const structuredRepotting = structuredFor(structuredHypotheses, "repotting");
@@ -427,7 +429,7 @@ export function PlantAnalysisSection({
       },
       {
         id: "soil_condition",
-        confidence: structuredConfidence(structuredSoil, plant.nextAction === "water" || plant.nextAction === "check_soil" ? 0.7 : wateringMentioned ? 0.58 : 0.25),
+        confidence: settledSoil ? 0 : structuredConfidence(structuredSoil, plant.nextAction === "water" || plant.nextAction === "check_soil" ? 0.7 : wateringMentioned ? 0.58 : 0.25),
         text: t("plantAnalysis.causeWatering"),
         status: statusFromResolution(wateringResolution) !== "active" ? statusFromResolution(wateringResolution) : structuredStatus(structuredSoil, "active")
       },
@@ -481,7 +483,7 @@ export function PlantAnalysisSection({
             : plant.nextAction
               ? t("plantAnalysis.statusWatch")
               : t("plantAnalysis.statusStableWatch");
-    const needsSoilQuestion = !wateringResolution && !soilCheckedToday && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredSoil, 0.45) : plant.nextAction === "check_soil" || plant.nextAction === "water" || wateringMentioned);
+    const needsSoilQuestion = !settledSoil && !wateringResolution && !soilCheckedToday && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredSoil, 0.45) : plant.nextAction === "check_soil" || plant.nextAction === "water" || wateringMentioned);
     const needsDrainageQuestion = !drainageResolution && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredDrainage, 0.45) : drainageMentioned && (wateringMentioned || plant.nextAction === "check_soil" || plant.nextAction === "water"));
     const followUp: FollowUpView | null = !pestsResolution && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredPests, 0.55) : pestMentioned)
       ? structuredFollowUp(structuredPests, locale) ?? { hypothesis: "pests" as const, question: t("plantAnalysis.questionPests"), reason: t("plantAnalysis.questionReasonPests"), options: [
@@ -532,7 +534,7 @@ export function PlantAnalysisSection({
     const whatNotToDo = unique([repeatRepottingRelevant ? t("plantAnalysis.actionDoNotRepot") : ""]);
     const canonicalActions = unique([
       activeHypotheses.some((hypothesis) => hypothesis.id === "direct_sun") && sunResolution?.status !== "ruled_out" ? t("plantAnalysis.actionBrightIndirect") : "",
-      !soilCheckedToday && !wateringResolution && (activeHypotheses.some((hypothesis) => hypothesis.id === "soil_condition") || plant.nextAction === "check_soil") ? t("plantAnalysis.actionCheckSoil") : "",
+      !settledSoil && !soilCheckedToday && !wateringResolution && (activeHypotheses.some((hypothesis) => hypothesis.id === "soil_condition") || plant.nextAction === "check_soil") ? t("plantAnalysis.actionCheckSoil") : "",
       activeHypotheses.some((hypothesis) => hypothesis.id === "pests") ? t("plantAnalysis.actionPests") : "",
       activeHypotheses.some((hypothesis) => hypothesis.id === "root_condition") ? t("plantAnalysis.actionRoots") : "",
       activeHypotheses.length || wasRepottedRecently ? t("plantAnalysis.actionWatchNewGrowth") : ""
