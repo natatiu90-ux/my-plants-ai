@@ -6,6 +6,7 @@ import { selectSpeciesCareProfile, speciesProfilesPromptContext, speciesTraitsFo
 import { INITIAL_ADD_FAST_LLM_FIELDS, isInitialAddFastAnalysisMode, maxOutputTokensForAnalysisMode } from "@/lib/plant-analysis-pipeline";
 import { buildSpeciesLearningState } from "@/lib/species-learning";
 import { RECOMMENDATION_PROMPT_VERSION } from "@/lib/recommendation-version";
+import { resolvePlantAnalysisConfig, parsePlantAnalysisOutput } from "@/lib/plant-analysis-openai-config";
 
 export const runtime = "nodejs";
 
@@ -17,15 +18,11 @@ const targetOptimizedBytes = 600 * 1024;
 const openAIRequestTimeoutMs = 90_000;
 const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const allowedExtensions = new Set(["jpg", "jpeg", "png", "heic", "heif"]);
-const model = process.env.OPENAI_MODEL ?? "gpt-5-mini";
-const allowedReasoningEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
-const allowedResponseVerbosities = new Set(["low", "medium", "high"]);
-const openAIReasoningEffort = allowedReasoningEfforts.has(process.env.OPENAI_REASONING_EFFORT ?? "")
-  ? process.env.OPENAI_REASONING_EFFORT
-  : "minimal";
-const openAIResponseVerbosity = allowedResponseVerbosities.has(process.env.OPENAI_RESPONSE_VERBOSITY ?? "")
-  ? process.env.OPENAI_RESPONSE_VERBOSITY
-  : "low";
+const { model, reasoningEffort: openAIReasoningEffort, responseVerbosity: openAIResponseVerbosity } = resolvePlantAnalysisConfig({
+  OPENAI_MODEL: process.env.OPENAI_MODEL,
+  OPENAI_REASONING_EFFORT: process.env.OPENAI_REASONING_EFFORT,
+  OPENAI_RESPONSE_VERBOSITY: process.env.OPENAI_RESPONSE_VERBOSITY
+});
 const parsedMaxOutputTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS ?? 6000);
 const openAIMaxOutputTokens = Number.isFinite(parsedMaxOutputTokens) && parsedMaxOutputTokens > 0 ? Math.round(parsedMaxOutputTokens) : 6000;
 
@@ -1300,6 +1297,8 @@ export async function POST(request: Request) {
     traceEvent(trace, "openai_response_received", {
       model: response.model ?? model,
       durationMs: Date.now() - openAIRequestStartedAt,
+      responseStatus: response.status ?? null,
+      incompleteReason: response.incomplete_details?.reason ?? null,
       outputTextLength: response.output_text?.length ?? null
     });
     console.info("openai_request_completed", {
@@ -1310,8 +1309,7 @@ export async function POST(request: Request) {
 
     failureStage = "parse_openai_response";
     traceEvent(trace, "json_parse_started");
-    const text = response.output_text;
-    const analysis = JSON.parse(text);
+    const analysis = parsePlantAnalysisOutput(response);
     const baseAnalysisWithMetadata = {
       ...analysis,
       analysisMode,
