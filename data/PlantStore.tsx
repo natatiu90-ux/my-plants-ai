@@ -343,11 +343,24 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
 
   const loadData = useCallback(async (nextRepositories: Repositories) => {
     console.info("ownership_query_user_id", { userId: nextRepositories.userId });
-    const [plants, photos, homes, rooms] = await Promise.all([
+    const startedAt = new Date().toISOString();
+    // Load the primary collection and its care context together. Publishing the
+    // plant rows before the recovery history caused a temporary "Healthy" badge.
+    const [
+      plants, photos, homes, rooms,
+      milestonesResult, followUpsResult, careEventsResult, analysesResult,
+      recommendationRevisionsResult, hypothesisResolutionsResult
+    ] = await Promise.all([
       nextRepositories.plants.listPlants(),
       nextRepositories.photos.listPhotos(),
       nextRepositories.homes.listHomes(),
-      nextRepositories.rooms.listRooms()
+      nextRepositories.rooms.listRooms(),
+      loadSecondarySource(() => nextRepositories.milestones.listMilestones()),
+      loadSecondarySource(() => nextRepositories.followUps.listFollowUps()),
+      loadSecondarySource(() => nextRepositories.careEvents.listCareEvents()),
+      loadSecondarySource(() => nextRepositories.analyses.listAnalyses()),
+      loadSecondarySource(() => nextRepositories.recommendationRevisions.listRevisions()),
+      loadSecondarySource(() => nextRepositories.hypothesisResolutions.listResolutions())
     ]);
     console.info("plants_loaded_count", { count: plants.length, userId: nextRepositories.userId });
     if (!plants.length) {
@@ -374,75 +387,55 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       }
     }
 
-    const startedAt = new Date().toISOString();
+    const completedAt = new Date().toISOString();
+    const secondaryLoadState: SecondaryLoadState = {
+      startedAt,
+      completedAt,
+      authReady: true,
+      userIdPresent: Boolean(nextRepositories.userId),
+      analyses: analysesResult.state,
+      milestones: milestonesResult.state,
+      careEvents: careEventsResult.state,
+      followUps: followUpsResult.state,
+      recommendationRevisions: recommendationRevisionsResult.state,
+      hypothesisResolutions: hypothesisResolutionsResult.state
+    };
+    const hasErrors = [
+      milestonesResult.state,
+      followUpsResult.state,
+      careEventsResult.state,
+      analysesResult.state,
+      recommendationRevisionsResult.state,
+      hypothesisResolutionsResult.state
+    ].some((source) => source.errorMessage);
+
+    console.info("secondary_plant_data_loaded", {
+      userIdSuffix: nextRepositories.userId.slice(-6),
+      status: hasErrors ? "partial_error" : "ready",
+      milestones: milestonesResult.state,
+      followUps: followUpsResult.state,
+      careEvents: careEventsResult.state,
+      analyses: analysesResult.state,
+      recommendationRevisions: recommendationRevisionsResult.state,
+      hypothesisResolutions: hypothesisResolutionsResult.state
+    });
+
     setState((current) => ({
       ...current,
       plants,
       photos,
       homes,
       rooms,
-      secondaryDataReady: false,
-      secondaryDataStatus: "loading",
-      secondaryLoadState: {
-        ...emptySecondaryLoadState(true, Boolean(nextRepositories.userId)),
-        startedAt
-      }
+      milestones: milestonesResult.state.errorMessage ? current.milestones : milestonesResult.data,
+      followUps: followUpsResult.state.errorMessage ? current.followUps : followUpsResult.data,
+      careEvents: careEventsResult.state.errorMessage ? current.careEvents : careEventsResult.data,
+      analyses: analysesResult.state.errorMessage ? current.analyses : analysesResult.data,
+      recommendationRevisions: recommendationRevisionsResult.state.errorMessage ? current.recommendationRevisions : recommendationRevisionsResult.data,
+      hypothesisResolutions: hypothesisResolutionsResult.state.errorMessage ? current.hypothesisResolutions : hypothesisResolutionsResult.data,
+      secondaryDataReady: true,
+      secondaryDataStatus: hasErrors ? "partial_error" : "ready",
+      secondaryLoadState
     }));
-
-    void Promise.all([
-      loadSecondarySource(() => nextRepositories.milestones.listMilestones()),
-      loadSecondarySource(() => nextRepositories.followUps.listFollowUps()),
-      loadSecondarySource(() => nextRepositories.careEvents.listCareEvents()),
-      loadSecondarySource(() => nextRepositories.analyses.listAnalyses()),
-      loadSecondarySource(() => nextRepositories.recommendationRevisions.listRevisions()),
-      loadSecondarySource(() => nextRepositories.hypothesisResolutions.listResolutions())
-    ]).then(([milestonesResult, followUpsResult, careEventsResult, analysesResult, recommendationRevisionsResult, hypothesisResolutionsResult]) => {
-      const completedAt = new Date().toISOString();
-      const secondaryLoadState: SecondaryLoadState = {
-        startedAt,
-        completedAt,
-        authReady: true,
-        userIdPresent: Boolean(nextRepositories.userId),
-        analyses: analysesResult.state,
-        milestones: milestonesResult.state,
-        careEvents: careEventsResult.state,
-        followUps: followUpsResult.state,
-        recommendationRevisions: recommendationRevisionsResult.state,
-        hypothesisResolutions: hypothesisResolutionsResult.state
-      };
-      const hasErrors = [
-        milestonesResult.state,
-        followUpsResult.state,
-        careEventsResult.state,
-        analysesResult.state,
-        recommendationRevisionsResult.state,
-        hypothesisResolutionsResult.state
-      ].some((source) => source.errorMessage);
-
-      console.info("secondary_plant_data_loaded", {
-        userIdSuffix: nextRepositories.userId.slice(-6),
-        status: hasErrors ? "partial_error" : "ready",
-        milestones: milestonesResult.state,
-        followUps: followUpsResult.state,
-        careEvents: careEventsResult.state,
-        analyses: analysesResult.state,
-        recommendationRevisions: recommendationRevisionsResult.state,
-        hypothesisResolutions: hypothesisResolutionsResult.state
-      });
-
-      setState((current) => ({
-        ...current,
-        milestones: milestonesResult.state.errorMessage ? current.milestones : milestonesResult.data,
-        followUps: followUpsResult.state.errorMessage ? current.followUps : followUpsResult.data,
-        careEvents: careEventsResult.state.errorMessage ? current.careEvents : careEventsResult.data,
-        analyses: analysesResult.state.errorMessage ? current.analyses : analysesResult.data,
-        recommendationRevisions: recommendationRevisionsResult.state.errorMessage ? current.recommendationRevisions : recommendationRevisionsResult.data,
-        hypothesisResolutions: hypothesisResolutionsResult.state.errorMessage ? current.hypothesisResolutions : hypothesisResolutionsResult.data,
-        secondaryDataReady: true,
-        secondaryDataStatus: hasErrors ? "partial_error" : "ready",
-        secondaryLoadState
-      }));
-    });
   }, []);
 
   const bootstrap = useCallback(async () => {
