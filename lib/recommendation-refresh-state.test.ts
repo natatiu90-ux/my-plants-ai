@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { recommendationRefreshReducer, recommendationRefreshStateForPlant } from "./recommendation-refresh-state";
+import { canAutoRefreshRecommendations, recommendationRefreshReducer, recommendationRefreshStateForPlant } from "./recommendation-refresh-state";
 
 const plantA = "plant-a";
 const plantB = "plant-b";
@@ -24,3 +24,11 @@ assert.equal(state.status, "success", "Plant B should still be able to refresh i
 assert.equal(state.plantId, plantB, "Plant B success should remain scoped to Plant B");
 
 console.log("recommendation refresh state scoping tests passed");
+
+
+const ready = { secondaryDataReady: true, weatherContextReady: true, stale: true, interactionPending: false, photoAssessmentPending: false };
+assert.equal(canAutoRefreshRecommendations(ready), true);
+assert.equal(canAutoRefreshRecommendations({ ...ready, weatherContextReady: false }), false, "Wait for weather");
+assert.equal(canAutoRefreshRecommendations({ ...ready, interactionPending: true }), false, "Do not refresh between soil check and watering in the same sheet");
+assert.equal(canAutoRefreshRecommendations({ ...ready, photoAssessmentPending: true }), false, "Do not overlap check-in and auto refresh");
+assert.equal(canAutoRefreshRecommendations({ ...ready, stale: false }), false, "Do not restart after a successful refresh");

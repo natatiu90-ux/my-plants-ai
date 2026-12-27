@@ -50,3 +50,16 @@ export function recommendationRefreshStateForPlant(state: RecommendationRefreshS
 
   return { status: "idle", plantId };
 }
+
+
+// A soil check can be followed by watering in the same sheet. Wait until
+// the entire interaction and its persistence have completed before refreshing.
+export function canAutoRefreshRecommendations(input: {
+  secondaryDataReady: boolean;
+  weatherContextReady: boolean;
+  stale: boolean;
+  interactionPending: boolean;
+  photoAssessmentPending: boolean;
+}) {
+  return input.stale && input.secondaryDataReady && input.weatherContextReady && !input.interactionPending && !input.photoAssessmentPending;
+}

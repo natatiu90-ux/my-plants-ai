@@ -23,7 +23,7 @@ import { recommendationSpeciesContextFromPlant } from "@/lib/plant-detail-recove
 import { classifyPlantCheckinResult, followUpIsDue, followUpResultLabelKey, progressReviewMode } from "@/lib/plant-follow-ups";
 import { nextPostCreationClarificationStep } from "@/lib/post-creation-clarifications";
 import { buildRecommendationContextSnapshot, changedContextSince, impactLabelKey, isRecommendationStale, isVisualEvidenceStale, reasonTypeFromChangedContext, sourceAnalysisAgeDays, type RecommendationChangedContext, type RecommendationContextSnapshot } from "@/lib/recommendation-refresh";
-import { recommendationRefreshReducer, recommendationRefreshStateForPlant, type RecommendationRefreshStatus } from "@/lib/recommendation-refresh-state";
+import { canAutoRefreshRecommendations, recommendationRefreshReducer, recommendationRefreshStateForPlant, type RecommendationRefreshStatus } from "@/lib/recommendation-refresh-state";
 import { RECOMMENDATION_PROMPT_VERSION, RECOMMENDATION_VERSION } from "@/lib/recommendation-version";
 import { soilCheckResultFromClarificationAnswer } from "@/lib/soil-check-completion";
 import { loadHomeWeatherContext, type HomeWeatherContext } from "@/lib/weather-context";
@@ -1402,7 +1402,13 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   return (
     <main className={`mx-auto min-h-screen w-full max-w-[430px] bg-cream px-5 ${careActionState?.isActionable ? "pb-[calc(9rem+env(safe-area-inset-bottom))]" : "pb-10"}`}>
       <RecommendationAutoRefresh
-        shouldRefresh={secondaryDataReady && weatherContextReady && !baselineQuestion && recommendationsAreStale && !photoAssessmentBlocksAutoRefresh}
+        shouldRefresh={canAutoRefreshRecommendations({
+          secondaryDataReady,
+          weatherContextReady,
+          stale: recommendationsAreStale,
+          interactionPending: Boolean(sheet || baselineQuestion || baselineSaving || sunlightSavingKey || isCompletingAction),
+          photoAssessmentPending: photoAssessmentBlocksAutoRefresh
+        })}
         refreshKey={recommendationRefreshKey}
         status={visibleRecommendationRefreshState.status}
         onRefresh={() => void updateRecommendations()}
