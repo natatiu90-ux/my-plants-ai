@@ -1,5 +1,7 @@
 "use client";
 
+import { requestPlantAnalysis } from "@/lib/plant-analysis-client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, X } from "lucide-react";
@@ -986,11 +988,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           selectedPhotos: selectedPhotos.length,
           note: "fetch duration includes upload, server analysis wait, and response headers"
         });
-        const response = await fetch("/api/analyze-plant", {
-          method: "POST",
-          body: formData,
-          signal: abortController.signal
-        });
+        const response = await requestPlantAnalysis(formData, abortController.signal);
         endAddPlantPerformanceStage(uploadToken, {
           httpStatus: response.status
         });

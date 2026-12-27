@@ -1,3 +1,4 @@
+import { evaluateRecommendationUpdate } from "./recommendation-update-decision";
 import { hasActiveRecoveryFollowUp, hasRecentRecoveryMilestone } from "./plant-follow-ups";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantHypothesisResolution, PlantMilestone } from "@/types/plant";
 
@@ -131,8 +132,13 @@ export function selectPlantDetailAnalysisContext(input: {
     hasRecentRecoveryMilestone(input.milestones ?? [], input.now) ||
     hasActiveRecoveryFollowUp(input.followUps ?? []);
 
-  const selected =
-    latestAnalysis && isGenericPositiveCheckin(latestAnalysis) && recoveryContext && meaningfulAnalysis && meaningfulAnalysis.id !== latestAnalysis.id
+  const previousVisualPlan = analyses.find((item) => item.id !== latestAnalysis?.id && item.rawResult?.photoComparison?.reliableComparison !== false && hasMeaningfulRecommendation(item));
+  const keepPlanAfterUnclear = latestAnalysis?.rawResult?.analysisMode === "plant_checkin" &&
+    latestAnalysis.rawResult.photoComparison?.reliableComparison === false && previousVisualPlan &&
+    evaluateRecommendationUpdate({ checkin: latestAnalysis, previousMeaningfulAnalysis: previousVisualPlan }).decision === "insufficient_data";
+  const selected = keepPlanAfterUnclear
+    ? previousVisualPlan
+    : latestAnalysis && isGenericPositiveCheckin(latestAnalysis) && recoveryContext && meaningfulAnalysis && meaningfulAnalysis.id !== latestAnalysis.id
       ? meaningfulAnalysis
       : latestAnalysis ?? meaningfulAnalysis;
 

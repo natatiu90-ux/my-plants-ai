@@ -1,5 +1,7 @@
 "use client";
 
+import { requestPlantAnalysis } from "@/lib/plant-analysis-client";
+
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePlantStore } from "@/data/PlantStore";
@@ -22,7 +24,7 @@ import { PhotoStorageRepository } from "@/lib/photo-storage";
 import { recommendationSpeciesContextFromPlant } from "@/lib/plant-detail-recovery-presentation";
 import { classifyPlantCheckinResult, isDerivedPhotoFollowUp, followUpIsDue, followUpResultLabelKey, progressReviewMode } from "@/lib/plant-follow-ups";
 import { nextPostCreationClarificationStep } from "@/lib/post-creation-clarifications";
-import { buildRecommendationContextSnapshot, changedContextSince, impactLabelKey, isRecommendationStale, isVisualEvidenceStale, reasonTypeFromChangedContext, sourceAnalysisAgeDays, type RecommendationChangedContext, type RecommendationContextSnapshot } from "@/lib/recommendation-refresh";
+import { buildRecommendationContextSnapshot, changedContextSince, impactLabelKey, shouldAutoRequestRecommendation, canRefreshFromSavedEvidence, isVisualEvidenceStale, reasonTypeFromChangedContext, sourceAnalysisAgeDays, type RecommendationChangedContext, type RecommendationContextSnapshot } from "@/lib/recommendation-refresh";
 import { canAutoRefreshRecommendations, recommendationRefreshReducer, recommendationRefreshStateForPlant, type RecommendationRefreshStatus } from "@/lib/recommendation-refresh-state";
 import { RECOMMENDATION_PROMPT_VERSION, RECOMMENDATION_VERSION } from "@/lib/recommendation-version";
 import { soilCheckResultFromClarificationAnswer } from "@/lib/soil-check-completion";
@@ -322,6 +324,7 @@ function compactPreviousRecommendation(
     whatNotToDo: Array.isArray(analysis?.rawResult?.whatNotToDo) ? analysis.rawResult.whatNotToDo : [],
     confidence: typeof analysis?.rawResult?.confidence === "number" ? analysis.rawResult.confidence : null,
     visualEvidenceSnapshot: analysis?.rawResult?.visualEvidenceSnapshot ?? null,
+    visibleObservations: analysis?.rawResult?.visibleObservations ?? [],
     initialAnalysisMode: typeof analysis?.rawResult?.analysisMode === "string" ? analysis.rawResult.analysisMode : null,
     sourceAnalysis: analysis ? { id: analysis.id, createdAt: analysis.createdAt } : null,
     userProvidedSpecies: input.userProvidedSpecies ?? null,
@@ -748,21 +751,10 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     locale
   });
   const activeRecommendationContextSnapshot = recommendationContextSnapshot!;
-  const recommendationsAreStale = analysis
-    ? !currentRecommendationRevision ||
-      isRecommendationStale({
-          plant,
-          analysis,
-          currentRevision: currentRecommendationRevision,
-          homes,
-          rooms,
-          milestones,
-          careEvents,
-          hypothesisResolutions,
-          weather: weatherContext,
-          analyses
-        })
-    : false;
+  const recommendationsAreStale = shouldAutoRequestRecommendation({
+    analysis: analysisContext.meaningfulAnalysis ?? analysis, currentRevision: currentRecommendationRevision, snapshot: activeRecommendationContextSnapshot,
+    skipInitialEnrichment: analysis?.rawResult?.analysisMode === "plant_checkin"
+  });
   const { updatedAt: _plantUpdatedAt, nextCheckAt: _nextCheckAt, ...refreshPlantFacts } = activeRecommendationContextSnapshot.plant;
   const { updatedAt: _homeUpdatedAt, ...refreshHomeFacts } = activeRecommendationContextSnapshot.home ?? {};
   const { updatedAt: _roomUpdatedAt, ...refreshRoomFacts } = activeRecommendationContextSnapshot.room ?? {};
@@ -962,7 +954,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         date: "eventDate" in item ? item.eventDate : item.createdAt
       }))));
 
-      const response = await fetch("/api/analyze-plant", { method: "POST", body: formData });
+      const response = await requestPlantAnalysis(formData);
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok || !payload.analysis) {
         throw new Error(typeof payload?.error === "string" ? payload.error : "photo_assessment_failed");
@@ -995,6 +987,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       if (followUp && !isDerivedPhotoFollowUp(followUp)) {
         const checkinRawResult = {
           ...payload.analysis,
+          recommendationContextBaseline: activeRecommendationContextSnapshot,
           analysisMode: progressReviewMode(),
           checkinResult,
           photoComparison
@@ -1036,6 +1029,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           setPhotoAssessment({ status: "updating_recommendations" });
           const refreshResult = await updateRecommendations({
             sourceAnalysis: persistedAnalysis,
+            reuseSavedCheckin: true,
             photosForAnalysis: mergePhotosForRecommendationRefresh({ coverPhoto, currentPhotos: photos, savedPhotos }),
             localPhotoFiles: freshRecommendationPhotos,
             restartIfLoading: true,
@@ -1071,6 +1065,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       setPhotoAssessment({ status: "saving_checkin" });
       const checkinRawResult = {
         ...payload.analysis,
+        recommendationContextBaseline: activeRecommendationContextSnapshot,
         analysisMode: progressReviewMode(),
         checkinResult,
         photoComparison
@@ -1107,6 +1102,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         setPhotoAssessment({ status: "updating_recommendations" });
         const refreshResult = await updateRecommendations({
           sourceAnalysis: persistedAnalysis,
+          reuseSavedCheckin: true,
           photosForAnalysis: mergePhotosForRecommendationRefresh({ coverPhoto, currentPhotos: photos, savedPhotos }),
           localPhotoFiles: freshRecommendationPhotos,
           restartIfLoading: true,
@@ -1159,12 +1155,13 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       localPhotoFiles?: LocalRecommendationPhoto[];
       restartIfLoading?: boolean;
       successStatus?: "success" | "unchanged";
+      reuseSavedCheckin?: boolean;
     } = {}
   ): Promise<"success" | "unchanged" | "failed" | "skipped"> => {
-    const sourceAnalysis = input.sourceAnalysis ?? analysis;
+    const sourceAnalysis = input.sourceAnalysis ?? analysisContext.meaningfulAnalysis ?? analysis;
     const sourceContextSnapshot = input.contextSnapshot ?? activeRecommendationContextSnapshot;
     const photosForAnalysis = input.photosForAnalysis ?? mergePhotosForRecommendationRefresh({ coverPhoto, currentPhotos: photos });
-    if ((recommendationRefreshAbortRef.current && !input.restartIfLoading) || !photosForAnalysis.length || !sourceAnalysis) {
+    if ((recommendationRefreshAbortRef.current && !input.restartIfLoading) || !sourceAnalysis) {
       return "skipped";
     }
 
@@ -1190,10 +1187,23 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       hasUserProvidedSpecies: Boolean(userProvidedSpeciesContext?.displayName)
     });
     try {
+      const changedContext = changedContextSince(currentRecommendationRevision?.contextSnapshot ?? (
+        sourceAnalysis.rawResult?.recommendationContextBaseline as Record<string, unknown> | undefined
+      ), sourceContextSnapshot, {
+        previousAnalysisId: currentRecommendationRevision?.analysisId,
+        previousPromptVersion: currentRecommendationRevision?.promptVersion,
+        currentPromptVersion: RECOMMENDATION_PROMPT_VERSION,
+        previousModelVersion: currentRecommendationRevision?.modelVersion
+      });
+      const effectiveChangedContext = input.changedContext ?? changedContext;
+      const reasonType = reasonTypeFromChangedContext(effectiveChangedContext);
+      const refreshReason = recommendationRefreshReason(effectiveChangedContext, sourceContextSnapshot, locale, t);
+      const reuseSavedCheckin = Boolean(input.reuseSavedCheckin && sourceAnalysis.rawResult?.analysisMode === "plant_checkin");
+      const useSavedEvidence = !reuseSavedCheckin && canRefreshFromSavedEvidence(sourceAnalysis, effectiveChangedContext.plant.species);
       const formData = new FormData();
       let includedPhotoCount = 0;
       const localPhotoIds = new Set(input.localPhotoFiles?.map((photo) => photo.id) ?? []);
-      for (const localPhoto of input.localPhotoFiles ?? []) {
+      for (const localPhoto of (reuseSavedCheckin || useSavedEvidence ? [] : input.localPhotoFiles ?? [])) {
         const blob = localPhoto.file;
         formData.append("photos", blob);
         formData.append("photoTypes", localPhoto.type);
@@ -1212,7 +1222,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         includedPhotoCount += 1;
       }
 
-      for (const photo of photosForAnalysis.filter((item) => !localPhotoIds.has(item.id))) {
+      for (const photo of (reuseSavedCheckin || useSavedEvidence ? [] : photosForAnalysis.filter((item) => !localPhotoIds.has(item.id)))) {
         const url = (await ensureFullPhotoUrl(photo.id)) ?? photo.url ?? photo.thumbnailUrl;
         if (!url) {
           continue;
@@ -1244,7 +1254,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         includedPhotoCount += 1;
       }
 
-      if (includedPhotoCount === 0) {
+      if (includedPhotoCount === 0 && !reuseSavedCheckin && !useSavedEvidence) {
         throw new Error("saved_photo_fetch_failed");
       }
 
@@ -1256,19 +1266,10 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       formData.append("userProvidedSpecies", JSON.stringify(userProvidedSpeciesContext));
       formData.append("currentLightCondition", plant.lightConditionKey ? t(plant.lightConditionKey) : "");
       formData.append("environmentContext", formatEnvironmentContextForPrompt(buildPlantEnvironmentContext({ plant, homes, rooms, weather: weatherContext })));
-      const changedContext = changedContextSince(currentRecommendationRevision?.contextSnapshot, sourceContextSnapshot, {
-        previousAnalysisId: currentRecommendationRevision?.analysisId,
-        previousPromptVersion: currentRecommendationRevision?.promptVersion,
-        currentPromptVersion: RECOMMENDATION_PROMPT_VERSION,
-        previousModelVersion: currentRecommendationRevision?.modelVersion
-      });
-      const effectiveChangedContext = input.changedContext ?? changedContext;
-      const reasonType = reasonTypeFromChangedContext(effectiveChangedContext);
-      const refreshReason = recommendationRefreshReason(effectiveChangedContext, sourceContextSnapshot, locale, t);
       formData.append(
         "previousAnalysis",
         JSON.stringify({
-          ...compactPreviousRecommendation(displayAnalysis, {
+          ...compactPreviousRecommendation(sourceAnalysis.id === displayAnalysis?.id ? displayAnalysis : sourceAnalysis, {
             previousContextSnapshot: currentRecommendationRevision?.contextSnapshot,
             changedContext: effectiveChangedContext,
             reasonType,
@@ -1277,10 +1278,15 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         })
       );
 
-      const response = await fetch("/api/analyze-plant", { method: "POST", body: formData, signal: abortController.signal });
-      const payload = await response.json().catch(() => {
-        throw new Error("recommendation_refresh_invalid_json");
-      });
+      const payload = reuseSavedCheckin
+        ? { ok: true, model: sourceAnalysis.model, analysis: { ...sourceAnalysis.rawResult, summary: sourceAnalysis.summary, condition: sourceAnalysis.condition, nextAction: sourceAnalysis.nextAction ?? "none", recommendations: sourceAnalysis.recommendations } }
+        : await (async () => {
+            const response = await requestPlantAnalysis(formData, abortController.signal);
+            const result = await response.json().catch(() => { throw new Error("recommendation_refresh_invalid_json"); });
+            if (!response.ok) throw new Error(typeof result?.error === "string" ? result.error : "recommendation_refresh_failed");
+            return result;
+          })();
+      console.info("recommendation_refresh_strategy", { strategy: reuseSavedCheckin ? "local_checkin" : useSavedEvidence ? "saved_evidence" : "visual", photoCount: includedPhotoCount });
       const enrichmentLatencyMs = durationFromTrace(payload?.trace, "openai_request_started", "openai_response_received");
       if (enrichmentLatencyMs != null) {
         recordAddPlantPerformanceStage("recommendation_enrichment_latency", enrichmentLatencyMs, {
@@ -1289,7 +1295,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           model: payload?.model ?? "unknown"
         });
       }
-      if (!response.ok || !payload?.ok || !payload.analysis) {
+      if (!payload?.ok || !payload.analysis) {
         throw new Error(typeof payload?.error === "string" ? payload.error : "recommendation_refresh_failed");
       }
 
@@ -1304,7 +1310,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
             refreshedAt: new Date().toISOString(),
             reason: refreshReason,
             sourceAnalysisId: sourceAnalysis.id,
-            sourcePhotoIds: photosForAnalysis.map((photo) => photo.id),
+            sourcePhotoIds: reuseSavedCheckin || useSavedEvidence ? (sourceAnalysis.rawResult?.photoComparison?.analyzedPhotoIds ?? []) : photosForAnalysis.map((photo) => photo.id),
             changedContext: effectiveChangedContext
           }
         },
@@ -1367,6 +1373,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       const sourceAnalysis = failedState.retryRecommendationRefresh.sourceAnalysis;
       const refreshResult = await updateRecommendations({
         sourceAnalysis,
+        reuseSavedCheckin: true,
         photosForAnalysis: mergePhotosForRecommendationRefresh({ coverPhoto, currentPhotos: photos, savedPhotos: failedState.savedPhotos }),
         localPhotoFiles: failedState.retryRecommendationRefresh.localPhotoFiles,
         restartIfLoading: true,

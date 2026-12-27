@@ -7,7 +7,7 @@ import { isSupabaseConfigured, supabase } from "@/lib/supabase/client";
 import { createRepositories } from "@/lib/repositories/supabase-repositories";
 import { cleanPlantName, cleanScientificName, commonNameFromScientificName } from "@/lib/plant-display";
 import { RECOMMENDATION_PROMPT_VERSION, RECOMMENDATION_VERSION } from "@/lib/recommendation-version";
-import { recommendationRevisionIsUnchanged, type RecommendationChangedContext, type RecommendationContextSnapshot, type RecommendationRevisionSaveResult } from "@/lib/recommendation-refresh";
+import { buildRecommendationContextSnapshot, recommendationRevisionIsUnchanged, type RecommendationChangedContext, type RecommendationContextSnapshot, type RecommendationRevisionSaveResult } from "@/lib/recommendation-refresh";
 import { PlantCreationError, plantCreationDiagnosticFromError, plantCreationError, type PlantCreationStage } from "@/lib/plant-save-diagnostics";
 import { calculateSoilCheckCareResolution, nextSoilCheckAfterWatering } from "@/lib/soil-care";
 import { baselineMilestoneType, findExistingBaselineMilestone } from "@/lib/care-baseline";
@@ -940,7 +940,14 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             summaryEn: analysis.summary?.en,
             summaryRu: analysis.summary?.ru,
             recommendations: analysis.recommendations,
-            rawResult: analysis.rawResult,
+            rawResult: {
+              ...(analysis.rawResult && typeof analysis.rawResult === "object" ? analysis.rawResult : {}),
+              recommendationContextBaseline: buildRecommendationContextSnapshot({
+                plant, homes: latestStateRef.current.homes, rooms: latestStateRef.current.rooms,
+                milestones: [milestone, ...(wateringMilestone ? [wateringMilestone] : [])],
+                careEvents: [], hypothesisResolutions: []
+              })
+            },
             model: analysis.model
           }));
           const followUpReason = reasonForAnalysis(plant, analysis.rawResult);

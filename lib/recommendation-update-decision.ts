@@ -96,6 +96,17 @@ export function evaluateRecommendationUpdate(input: {
   const checkinAction = normalizedAction(checkin.nextAction ?? raw?.nextAction);
   const checkinResult = rawString(raw?.checkinResult);
 
+  // A poor comparison is not new visual evidence. An independently urgent
+  // finding can still justify new local recommendations, not a second AI call.
+  if (comparison?.reliableComparison === false) {
+    const independentUrgent = checkinStatus === "action_needed" && checkinUrgency === "today" &&
+      checkinAction !== "take_photo" && Boolean(raw?.visibleObservations?.length) &&
+      Boolean(raw?.careRightNow?.length);
+    return independentUrgent
+      ? { decision: "refresh_required", meaningfulChangeReasons: ["independent_urgent_observation"] }
+      : { decision: "insufficient_data", meaningfulChangeReasons: ["comparison_unclear"] };
+  }
+
   if (previousStatus && checkin.condition && previousStatus !== checkin.condition) {
     reasons.push("condition_changed");
   }
@@ -136,3 +147,4 @@ export function evaluateRecommendationUpdate(input: {
 
   return { decision: "no_meaningful_change", meaningfulChangeReasons: [] };
 }
+

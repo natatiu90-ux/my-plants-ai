@@ -205,9 +205,10 @@ export function selectSpeciesCareProfile(input: SpeciesProfileMatchInput) {
   return speciesCareProfiles.find((profile) => profile.aliases.some((alias) => searchText.includes(normalize(alias)))) ?? null;
 }
 
-export function speciesProfilesPromptContext() {
+export function speciesProfilesPromptContext(input?: SpeciesProfileMatchInput) {
+  const profile = input ? selectSpeciesCareProfile(input) : null;
   return JSON.stringify(
-    speciesCareProfiles.map((profile) => ({
+    (input ? profile ? [profile] : [] : speciesCareProfiles).map((profile) => ({
       id: profile.id,
       aliases: profile.aliases,
       displayName: profile.displayName,
@@ -235,3 +236,4 @@ export function speciesTraitsForAnalysis(profile: SpeciesCareProfile | null) {
   if (!profile) return [];
   return [profile.preferredLight, profile.wateringPattern, profile.soil, profile.humidity, profile.temperature, profile.growthBehavior, profile.repotting];
 }
+

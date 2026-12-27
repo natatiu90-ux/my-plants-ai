@@ -125,6 +125,8 @@ export type RecommendationContextSnapshot = {
     latestMilestoneAt: string | null;
     latestCareEventAt: string | null;
     latestResolutionAt: string | null;
+    repottingFingerprint?: string;
+    significantCareFingerprint?: string;
   };
   analysis?: {
     latestCheckinAnalysisId?: string | null;
@@ -247,7 +249,12 @@ export function buildRecommendationContextSnapshot(input: {
       resolutionCount: input.hypothesisResolutions.length,
       latestMilestoneAt: isoTimestamp(latestMilestoneTimestamp(input.milestones)),
       latestCareEventAt: isoTimestamp(latestCareEventTimestamp(input.careEvents)),
-      latestResolutionAt: isoTimestamp(latestResolutionTimestamp(input.hypothesisResolutions))
+      latestResolutionAt: isoTimestamp(latestResolutionTimestamp(input.hypothesisResolutions)),
+      repottingFingerprint: JSON.stringify(input.milestones.filter(item => item.type === "repotted" || item.type === "repotting_unknown").map(item => [item.id, item.type, item.eventDate]).sort()),
+      significantCareFingerprint: JSON.stringify([
+        ...input.milestones.filter(item => ["repotted", "repotting_unknown", "pruned", "damaged", "treatment_started", "treatment_completed", "fertilized", "recovered"].includes(item.type)).map(item => [item.id, item.type, item.eventDate]),
+        ...input.hypothesisResolutions.filter(item => item.hypothesis !== "soil_condition").map(item => [item.id, item.status, item.resolvedAt])
+      ].sort())
     },
     analysis: {
       latestCheckinAnalysisId: latestCheckin?.id ?? null,
@@ -320,7 +327,9 @@ export function changedContextSince(
     previousHistory?.latestMilestoneAt !== current.history.latestMilestoneAt ||
     previousHistory?.latestCareEventAt !== current.history.latestCareEventAt ||
     previousHistory?.latestResolutionAt !== current.history.latestResolutionAt;
-  changes.care.repotting = changes.care.history;
+  changes.care.repotting = typeof current.history.repottingFingerprint === "string" &&
+    typeof previousHistory?.repottingFingerprint === "string" &&
+    previousHistory.repottingFingerprint !== current.history.repottingFingerprint;
 
   changes.system.promptVersion = Boolean(options.previousPromptVersion && options.currentPromptVersion && options.previousPromptVersion !== options.currentPromptVersion);
   changes.system.modelVersion = Boolean(options.previousModelVersion && options.currentModelVersion && options.previousModelVersion !== options.currentModelVersion);
@@ -515,3 +524,44 @@ export function isRecommendationStale(input: {
   return Boolean(analysisAt != null && contextAt != null && contextAt > analysisAt);
 }
 
+
+// Billing policy: care events and visual check-ins have their own local engines.
+// Only material changes to non-routine context justify reinterpreting a saved analysis.
+export function shouldEnrichInitialAnalysis(analysis?: PlantAnalysisRecord) {
+  const raw = analysis?.rawResult;
+  if (raw?.analysisMode !== "initial_add_fast") return false;
+  const evidence = raw.visualEvidenceSnapshot as { severity?: string; evidenceConfidence?: string } | undefined;
+  return raw.plantStatus !== "healthy" || raw.confidence == null || raw.confidence < 0.75 ||
+    evidence?.severity !== "none" || evidence?.evidenceConfidence !== "high" ||
+    Boolean(raw.clarificationQuestions?.length);
+}
+export function shouldAutoRequestRecommendation(input: {
+  analysis?: PlantAnalysisRecord;
+  currentRevision?: PlantRecommendationRevision;
+  snapshot: RecommendationContextSnapshot;
+  skipInitialEnrichment?: boolean;
+}) {
+  if (!input.analysis) return false;
+  const revision = input.currentRevision;
+  if (!revision && !input.skipInitialEnrichment && shouldEnrichInitialAnalysis(input.analysis)) return true;
+  const baseline = input.analysis.rawResult?.recommendationContextBaseline;
+  const stored = revision?.analysisId === input.analysis.id ? revision.contextSnapshot : baseline ?? revision?.contextSnapshot;
+  if (!stored || typeof stored !== "object") return false;
+  const previous = stored as Record<string, unknown>;
+  const change = changedContextSince(previous, input.snapshot);
+  // Weather affects local soil timing. A substantial change may also change light or heat
+  // advice; require a known previous weather snapshot to avoid spending on first load.
+  const { weather: _weather, ...home } = change.home;
+  const pastHistory = previous.history as Record<string, unknown> | undefined;
+  const before = pastHistory?.significantCareFingerprint;
+  const significantHistory = typeof before === "string" && before !== input.snapshot.history.significantCareFingerprint;
+  return Object.values(home).some(Boolean) || Object.values(change.room).some(Boolean) ||
+    Object.values(change.plant).some(Boolean) || significantHistory;
+}
+export function canRefreshFromSavedEvidence(analysis?: PlantAnalysisRecord, speciesChanged = false) {
+  if (!analysis || speciesChanged) return false;
+  const raw = analysis.rawResult;
+  return Boolean(raw && (raw.visualEvidenceSnapshot || raw.visibleObservations?.length) &&
+    (raw.confidence ?? 0) >= 0.75 &&
+    (raw.plantStatus === "healthy" || raw.plantStatus === "watch" || raw.plantStatus === "adapting"));
+}

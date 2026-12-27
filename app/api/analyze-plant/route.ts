@@ -1,4 +1,7 @@
 import OpenAI from "openai";
+import { getUserFromRequest } from "@/lib/supabase/server";
+import { beginAnalysisRequest, finishAnalysisRequest } from "@/lib/ai-request-guard-server";
+import { analysisRequestKey, analysisUsage } from "@/lib/ai-request-policy";
 import { NextResponse } from "next/server";
 import convertHeic from "heic-convert";
 import sharp from "sharp";
@@ -929,6 +932,8 @@ export async function POST(request: Request) {
     contentType: request.headers.get("content-type"),
     contentLength: request.headers.get("content-length")
   });
+  const user = await getUserFromRequest(request).catch(() => null);
+  if (!user) return diagnosticResponse("Authentication required.", 401, undefined, "authenticate", trace);
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     const message = process.env.NODE_ENV === "development" ? "OPENAI_API_KEY is not configured." : "Plant analysis is unavailable.";
@@ -937,7 +942,8 @@ export async function POST(request: Request) {
   }
 
   let failureStage = "read_form_data";
-  const formData = await request.formData();
+  const formData = await request.formData().catch(() => null);
+  if (!formData) return diagnosticResponse("Invalid request.", 400, undefined, "read_form_data", trace);
   traceEvent(trace, "form_data_read");
   const files = formData.getAll("photos").filter((value): value is File => value instanceof File);
   const locale = String(formData.get("locale") ?? "en");
@@ -948,6 +954,7 @@ export async function POST(request: Request) {
   const currentLightCondition = String(formData.get("currentLightCondition") ?? "");
   const environmentContext = String(formData.get("environmentContext") ?? "");
   const analysisMode = String(formData.get("analysisMode") ?? "initial_or_photo_analysis");
+  if (!["initial_add_fast", "plant_checkin", "recommendation_refresh", "initial_or_photo_analysis"].includes(analysisMode)) return diagnosticResponse("Invalid analysis mode.", 400);
   const isInitialAddFast = isInitialAddFastAnalysisMode(analysisMode);
   const isPlantCheckin = analysisMode === "plant_checkin";
   const responseSchema = isInitialAddFast ? compactSchema : schema;
@@ -1024,7 +1031,16 @@ export async function POST(request: Request) {
     }))
   });
 
-  if (!files.length) {
+  const isTextOnlyRefresh = analysisMode === "recommendation_refresh" && !files.length;
+  if (isTextOnlyRefresh) {
+    try {
+      const previous = JSON.parse(previousAnalysis);
+      if (!previous.sourceAnalysis?.id || !previous.sourceAnalysis?.createdAt ||
+          !(previous.visualEvidenceSnapshot || previous.visibleObservations?.length))
+        return diagnosticResponse("Saved visual evidence is required.", 400);
+    } catch { return diagnosticResponse("Saved visual evidence is required.", 400); }
+  }
+  if (!files.length && !isTextOnlyRefresh) {
     traceEvent(trace, "validate_input_failed", { reason: "no_images" });
     return diagnosticResponse("At least one image is required.", 400, undefined, "validate_input", trace);
   }
@@ -1049,6 +1065,22 @@ export async function POST(request: Request) {
     }
   }
 
+  const requestKey = await analysisRequestKey(user.id, `${RECOMMENDATION_PROMPT_VERSION}:${model}`, {
+    analysisMode, locale, currentCommonName, currentScientificName, currentDetectedSpecies, userProvidedSpecies,
+    currentLightCondition, environmentContext, previousAnalysis, followUpReason, followUpDueAt,
+    comparisonTargetPhotoIds, recentCareEvents, photoTypes, photoSources
+  }, files);
+  const admission = await beginAnalysisRequest(user.id, requestKey).catch(() => null);
+  if (!admission) return diagnosticResponse("Analysis temporarily unavailable.", 503, undefined, "request_guard", trace);
+  if (admission.kind === "cached") {
+    console.info("plant_ai_cache_hit", { analysisMode });
+    return NextResponse.json({ ...admission.result, trace, cached: true });
+  }
+  if (admission.kind !== "new") return diagnosticResponse(
+    admission.kind === "pending" ? "Analysis already in progress." : "Analysis limit reached. Try later.",
+    429, undefined, "request_guard", trace
+  );
+  let requestSucceeded = false;
   const controller = new AbortController();
   let didOpenAITimeOut = false;
   let openAIRequestStartedAt: number | null = null;
@@ -1060,7 +1092,7 @@ export async function POST(request: Request) {
   try {
     failureStage = "server_image_optimization";
     traceEvent(trace, "server_image_optimization_started", { imageCount: files.length });
-    const client = new OpenAI({ apiKey });
+    const client = new OpenAI({ apiKey, maxRetries: 0 });
     const optimizedImages = await Promise.all(
       files.map(async (file, index) => {
         try {
@@ -1237,8 +1269,11 @@ export async function POST(request: Request) {
           `User-provided species signal, if any: ${userProvidedSpecies && userProvidedSpecies !== "null" ? userProvidedSpecies : "No user-provided species was supplied. If supplied, treat it as a helpful signal from the owner, not automatic scientific confirmation; compare it with photo evidence and continue refining if needed."}`,
           `Structured home and room context: ${environmentContext || "No structured home or room context was provided."}`,
           `Previous analysis, if available: ${previousAnalysis || "No previous analysis was provided."}`,
-          `Species care profiles: ${speciesProfilesPromptContext()}`
-        ].join("\n")
+          isTextOnlyRefresh ? "This is a context-only refresh: there are no new images. Treat saved observations as historic; never claim fresh visual evidence, comparison, new symptoms or measured soil moisture. If evidence is insufficient, request a fresh photo rather than infer a visual change." : "",
+          `Species care profiles: ${speciesProfilesPromptContext(
+            !isInitialAddFast && (currentScientificName || currentDetectedSpecies) ? { scientificName: currentScientificName, detectedSpecies: currentDetectedSpecies, commonName: currentCommonName } : undefined
+          )}`
+        ].filter(line => !isInitialAddFast || !/^(Return the new recommendation model|careRightNow is only|aboutSpecies is not|Bad aboutSpecies bullet|clarificationQuestions must be derived after|reasoning explains|alternativeCauses should|Keep legacy recommendations aligned|For recommendation refreshes|recommendationImpact.changeSummary)/.test(line)).join("\n")
       },
       ...optimizedImages.map((image) => ({ type: "input_image", image_url: image.dataUrl }))
     ];
@@ -1295,6 +1330,8 @@ export async function POST(request: Request) {
       } as never,
       { signal: controller.signal }
     );
+    const usage = analysisUsage(response.model ?? model, response.usage);
+    console.info("plant_ai_usage", { analysisMode, model: response.model ?? model, imageCount: optimizedImages.length, responseId: response.id, ...usage });
     traceEvent(trace, "openai_response_received", {
       model: response.model ?? model,
       durationMs: Date.now() - openAIRequestStartedAt,
@@ -1349,13 +1386,10 @@ export async function POST(request: Request) {
       durationMs: Date.now() - startedAt
     });
 
-    return NextResponse.json({
-      ok: true,
-      analysis: speciesAwareAnalysis,
-      model: response.model ?? model,
-      trace,
-      ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {})
-    });
+    const result = { ok: true, analysis: speciesAwareAnalysis, model: response.model ?? model, usage };
+    await finishAnalysisRequest(user.id, requestKey, result).catch(() => console.warn("ai_request_guard_finish_failed"));
+    requestSucceeded = true;
+    return NextResponse.json({ ...result, trace, ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {}) });
   } catch (error) {
     const originalError = sanitizeError(error);
     const status = typeof error === "object" && error && "status" in error ? (error as { status?: unknown }).status : undefined;
@@ -1388,8 +1422,8 @@ export async function POST(request: Request) {
     });
     const hasConversionFailure = diagnostics.some((diagnostic) => diagnostic.errorCode === "image_conversion_failed" || diagnostic.errorCode === "invalid_output");
     return diagnosticResponse(
-      hasConversionFailure ? "image_conversion_failed" : isOpenAITimeout ? "ai_analysis_timed_out" : "Plant analysis failed.",
-      hasConversionFailure ? 422 : isOpenAITimeout ? 504 : 502,
+      hasConversionFailure ? "image_conversion_failed" : isOpenAITimeout ? "ai_analysis_timed_out" : status === 429 ? "ai_analysis_quota_or_rate_limit" : "Plant analysis failed.",
+      hasConversionFailure ? 422 : isOpenAITimeout ? 504 : status === 429 ? 429 : 502,
       diagnostics,
       failureStage,
       trace,
@@ -1397,6 +1431,7 @@ export async function POST(request: Request) {
     );
   } finally {
     clearTimeout(timeout);
+    if (!requestSucceeded) await finishAnalysisRequest(user.id, requestKey).catch(() => console.warn("ai_request_guard_finish_failed"));
   }
 }
 
