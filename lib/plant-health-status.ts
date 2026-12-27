@@ -235,7 +235,11 @@ export function derivePlantHealthStatus(input: {
     if (careActionState.actionType === "water") {
       return healthMeta("action_needed", "due_watering");
     }
-    // A routine soil/photo check is a task, not a diagnosis.
+    if (careActionState.actionType === "check_soil" || careActionState.actionType === "take_photo") {
+      const independentlyUrgent = aiStatus && alignPlantHealthStatusWithUrgency(aiStatus, analysis) === "action_needed" &&
+        analysis?.nextAction !== "water" && analysis?.nextAction !== "check_soil" && analysis?.nextAction !== "take_photo";
+      return healthMeta(independentlyUrgent ? "action_needed" : "needs_attention", "due_care_check");
+    }
   }
 
   if (careActionState?.status === "blocked" && careActionState.reason === "care_context_loading") {

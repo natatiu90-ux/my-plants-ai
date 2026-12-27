@@ -26,13 +26,13 @@ const raw = {plantStatus:'healthy',condition:'healthy',urgency:'none',analysisMo
 const analysis = {id:'a',plantId:'p',condition:'healthy',recommendations:[],rawResult:raw,createdAt:today.toISOString()};
 const recovery = {id:'f',plantId:'p',reason:'recovery_monitoring',status:'scheduled',dueAt:date,taskType:'add_photo',completedPhotoIds:[],createdAt:today.toISOString()};
 const previous = {...recovery,id:'prev',status:'completed',result:'improved'};
-test('routine soil check does not downgrade a healthy plant',()=>{
- const p={...plant,nextAction:'check_soil',nextCheckAt:date};assert.equal(deriveCareActionState(p,[],today).actionType,'check_soil');assert.equal(health(p,analysis),'healthy');
+test('routine soil check is shown as attention, not emergency',()=>{
+ const p={...plant,nextAction:'check_soil',nextCheckAt:date};assert.equal(deriveCareActionState(p,[],today).actionType,'check_soil');assert.equal(health(p,analysis),'needs_attention');
 });
 test('stale water advice requires checking soil again',()=>assert.equal(deriveCareActionState({...plant,nextAction:'water',lastSoilResult:'dry',lastSoilCheckedAt:yesterday},[],today).actionType,'check_soil'));
 test('fresh dry soil authorizes water action',()=>assert.equal(deriveCareActionState({...plant,nextAction:'water',lastSoilResult:'dry',lastSoilCheckedAt:date},[],today).actionType,'water'));
 test('watering today prevents repeated direct water action',()=>assert.notEqual(deriveCareActionState({...plant,nextAction:'water',lastSoilResult:'dry',lastSoilCheckedAt:date,lastWateredAt:date},[],today).actionType,'water'));
-test('routine photo due does not imply poor health',()=>assert.equal(health({...plant,nextAction:'take_photo'},analysis,[{...recovery,reason:'stable'}]),'healthy'));
+test('routine photo due is shown as attention, not emergency',()=>assert.equal(health({...plant,nextAction:'take_photo'},analysis,[{...recovery,reason:'stable'}]),'needs_attention'));
 test('old recovery milestone and ordinary follow-up do not imply recovery',()=>assert.equal(health(plant,analysis,[{...recovery,reason:'stable'}],[{type:'repotted',eventDate:'2020-01-01'}]),'healthy'));
 test('real recovery is retained after a first good photo',()=>assert.equal(deriveRepeatedPhotoStatus({previousPlant:{...plant,status:'needs_attention'},incomingCondition:'healthy',incomingRawResult:raw,followUps:[recovery]}),'check_soon'));
 test('recovery ends after a second reliable positive photo',()=>{assert.equal(deriveRepeatedPhotoStatus({previousPlant:{...plant,status:'check_soon'},incomingCondition:'healthy',incomingRawResult:raw,followUps:[recovery,previous]}),'healthy');assert.equal(nextReasonAfterPhotoCheck(recovery.reason,raw,[previous],[]),'stable')});
@@ -45,5 +45,16 @@ test('drainage concern prevents unconditional water for dry soil',()=>assert.not
 test('recognizes drought-tolerant Haworthiopsis and Mammillaria',()=>{for(const speciesName of ['Haworthiopsis attenuata','Mammillaria'])assert.equal(soilCareProfileForPlant({...plant,speciesName}),'drought_tolerant')});
 test('historical recovery recommendation does not override latest healthy analysis',()=>{const old={...analysis,id:'old',createdAt:'2020-01-01',condition:'needs_attention',rawResult:{plantStatus:'needs_attention'}};const c=selectPlantDetailAnalysisContext({plant,analyses:[old,analysis],followUps:[{...previous}],milestones:[]});assert.equal(c.recoveryContext,false);assert.equal(c.meaningfulAnalysis.id,'a')});
 test('local calendar date is not shifted by UTC',()=>assert.equal(toDateKey(new Date(2026,11,27,0,10)),'2026-12-27'));
-test('healthy AI suggesting a routine check soon stays healthy',()=>{const a={...analysis,nextAction:'check_soil',rawResult:{...raw,urgency:'soon',primaryAction:{en:'Check soil today'}}};assert.equal(health({...plant,nextAction:'check_soil'},a),'healthy')});
+test('healthy AI suggesting a due check shows attention',()=>{const a={...analysis,nextAction:'check_soil',rawResult:{...raw,urgency:'soon',primaryAction:{en:'Check soil today'}}};assert.equal(health({...plant,nextAction:'check_soil'},a),'needs_attention')});
 test('old AI watering recommendation does not show immediate emergency',()=>{const a={...analysis,nextAction:'water',rawResult:{...raw,plantStatus:'action_needed',urgency:'today',primaryAction:{en:'Water now'}}};assert.notEqual(health({...plant,nextAction:'water',lastSoilCheckedAt:yesterday},a),'action_needed')});
+test('upcoming soil check stays healthy and hides the immediate action',()=>{
+ const tomorrow=toDateKey(new Date(today.getTime()+86400000));
+ const p={...plant,nextAction:'check_soil',nextCheckAt:tomorrow};
+ const action=deriveCareActionState(p,[],today);
+ assert.equal(action.status,'upcoming');assert.equal(action.isActionable,false);assert.equal(action.detailMessageKey,'careAction.nextCheckTomorrow');assert.equal(health(p,analysis),'healthy');
+});
+test('fresh dry soil uses water CTA and matching emergency status',()=>{
+ const p={...plant,nextAction:'water',lastSoilResult:'dry',lastSoilCheckedAt:date};
+ const action=deriveCareActionState(p,[],today);
+ assert.equal(action.labelKey,'actions.water');assert.equal(action.detailMessageKey,'careAction.waterDue');assert.equal(health(p,analysis),'action_needed');
+});

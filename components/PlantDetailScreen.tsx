@@ -47,7 +47,7 @@ import type { PlantAnalysisRecord, PlantFollowUp, PlantHypothesis, PlantHypothes
 import type { PendingPhotoUpload } from "./photo-upload-types";
 
 type Sheet = "check_soil" | "add_photo" | "add_event" | null;
-const recommendationRefreshTimeoutMs = 45_000;
+const recommendationRefreshTimeoutMs = 120_000;
 const sunlightOptions: NonNullable<Room["directSun"]>[] = ["none", "morning", "midday", "evening", "most_of_day", "unsure"];
 type PhotoAssessmentState =
   | { status: "idle" }
@@ -391,31 +391,31 @@ function RecommendationAutoRefresh({
   shouldRefresh,
   refreshKey,
   status,
-  onRefresh,
-  onReset
+  onRefresh
 }: {
   shouldRefresh: boolean;
   refreshKey: string;
   status: RecommendationRefreshStatus;
   onRefresh: () => void;
-  onReset: () => void;
 }) {
   const lastStartedKeyRef = useRef<string | null>(null);
 
+  const onRefreshRef = useRef(onRefresh);
+  useEffect(() => { onRefreshRef.current = onRefresh; }, [onRefresh]);
+
   useEffect(() => {
-    if (!shouldRefresh) {
-      lastStartedKeyRef.current = null;
-      return;
-    }
+    if (!shouldRefresh) return;
 
     if (!refreshKey || status === "loading" || status === "error" || lastStartedKeyRef.current === refreshKey) {
       return;
     }
 
-    lastStartedKeyRef.current = refreshKey;
-    onReset();
-    window.setTimeout(onRefresh, 0);
-  }, [onRefresh, onReset, refreshKey, shouldRefresh, status]);
+    const timer = window.setTimeout(() => {
+      lastStartedKeyRef.current = refreshKey;
+      onRefreshRef.current();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshKey, shouldRefresh, status]);
 
   return null;
 }
@@ -702,7 +702,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   useEffect(() => {
     let isMounted = true;
     setFullCoverUrl(undefined);
-    if (!plant || !coverPhoto?.id) {
+    if (!coverPhoto?.id) {
       return;
     }
 
@@ -715,7 +715,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     return () => {
       isMounted = false;
     };
-  }, [coverPhoto?.id, ensureFullPhotoUrl, plant]);
+  }, [coverPhoto?.id, coverPhoto?.storagePath, ensureFullPhotoUrl]);
 
   if (!plant) {
     return (
@@ -748,11 +748,6 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     locale
   });
   const activeRecommendationContextSnapshot = recommendationContextSnapshot!;
-  const currentChangedContext = changedContextSince(currentRecommendationRevision?.contextSnapshot, activeRecommendationContextSnapshot, {
-    previousPromptVersion: currentRecommendationRevision?.promptVersion,
-    currentPromptVersion: RECOMMENDATION_PROMPT_VERSION,
-    previousModelVersion: currentRecommendationRevision?.modelVersion
-  });
   const recommendationsAreStale = analysis
     ? !currentRecommendationRevision ||
       isRecommendationStale({
@@ -768,11 +763,17 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           analyses
         })
     : false;
+  const { updatedAt: _plantUpdatedAt, nextCheckAt: _nextCheckAt, ...refreshPlantFacts } = activeRecommendationContextSnapshot.plant;
+  const { updatedAt: _homeUpdatedAt, ...refreshHomeFacts } = activeRecommendationContextSnapshot.home ?? {};
+  const { updatedAt: _roomUpdatedAt, ...refreshRoomFacts } = activeRecommendationContextSnapshot.room ?? {};
   const recommendationRefreshKey = JSON.stringify({
     plantId: plant.id,
     analysisId: analysis?.id ?? null,
-    revisionId: currentRecommendationRevision?.id ?? null,
-    changedContext: currentChangedContext,
+    plantFacts: refreshPlantFacts,
+    homeFacts: refreshHomeFacts,
+    roomFacts: refreshRoomFacts,
+    weather: activeRecommendationContextSnapshot.weather,
+    history: activeRecommendationContextSnapshot.history,
     promptVersion: RECOMMENDATION_PROMPT_VERSION,
     recommendationVersion: RECOMMENDATION_VERSION
   });
@@ -1163,7 +1164,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     const sourceAnalysis = input.sourceAnalysis ?? analysis;
     const sourceContextSnapshot = input.contextSnapshot ?? activeRecommendationContextSnapshot;
     const photosForAnalysis = input.photosForAnalysis ?? mergePhotosForRecommendationRefresh({ coverPhoto, currentPhotos: photos });
-    if ((visibleRecommendationRefreshState.status === "loading" && !input.restartIfLoading) || !photosForAnalysis.length || !sourceAnalysis) {
+    if ((recommendationRefreshAbortRef.current && !input.restartIfLoading) || !photosForAnalysis.length || !sourceAnalysis) {
       return "skipped";
     }
 
@@ -1216,7 +1217,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         if (!url) {
           continue;
         }
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: abortController.signal });
         if (!response.ok) {
           console.warn("recommendation_refresh_photo_fetch_skipped", {
             plantId: plant.id,
@@ -1291,6 +1292,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         throw new Error(typeof payload?.error === "string" ? payload.error : "recommendation_refresh_failed");
       }
 
+      if (abortController.signal.aborted || activePlantIdRef.current !== plant.id || recommendationRefreshRunIdRef.current !== runId) return "skipped";
       const persistenceStartedAt = performance.now();
       const revisionResult = await saveRecommendationRevision(plant.id, {
         analysisId: sourceAnalysis.id,
@@ -1399,11 +1401,10 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   return (
     <main className={`mx-auto min-h-screen w-full max-w-[430px] bg-cream px-5 ${careActionState?.isActionable ? "pb-[calc(9rem+env(safe-area-inset-bottom))]" : "pb-10"}`}>
       <RecommendationAutoRefresh
-        shouldRefresh={recommendationsAreStale && !photoAssessmentBlocksAutoRefresh}
+        shouldRefresh={secondaryDataReady && !baselineQuestion && recommendationsAreStale && !photoAssessmentBlocksAutoRefresh}
         refreshKey={recommendationRefreshKey}
         status={visibleRecommendationRefreshState.status}
         onRefresh={() => void updateRecommendations()}
-        onReset={() => dispatchRecommendationRefresh({ type: "reset", plantId: plant.id })}
       />
       <PlantDetailHeader
         title={plantName}

@@ -32,7 +32,7 @@ export function PlantStatusSection({
   const speciesLabel = speciesDetailLabel({ fallbackName: plantCommonName(plant), speciesLearningState, userProvidedSpecies });
   const commonName = speciesLabel.labelKey ? t(speciesLabel.labelKey) : speciesLabel.labelText ?? "";
   const healthStatus = derivePlantHealthStatus({ plant, analysis: healthAnalysis ?? analysis, milestones, followUps, careActionState });
-  const message = hasActiveQuestion ? t("plantAnalysis.needsOneFact") : careActionState?.isActionable ? t(careActionState.detailMessageKey, careActionState.detailMessageParams) : t(healthStatus.messageKey);
+  const message = careActionState && (careActionState.isActionable || careActionState.status === "upcoming" || careActionState.status === "completed") ? t(careActionState.detailMessageKey, careActionState.detailMessageParams) : hasActiveQuestion ? t("plantAnalysis.needsOneFact") : t(healthStatus.messageKey);
 
   return (
     <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-5 shadow-soft">

@@ -536,7 +536,10 @@ export function PlantAnalysisSection({
       sunStressActive: activeHypotheses.some((hypothesis) => hypothesis.id === "direct_sun"),
       sunRuledOut: sunResolution?.status === "ruled_out"
     }).slice(0, density === "serious" ? 4 : 3);
-    const activeActions = actions.length ? actions : [t("plantAnalysis.actionNothingNow")];
+    const scheduledCare = careActionState && (careActionState.isActionable || careActionState.status === "upcoming" || careActionState.status === "completed");
+    const activeActions = scheduledCare && canonicalActionText
+      ? unique([canonicalActionText, ...actions.filter((action) => action !== t("plantAnalysis.actionCheckSoil"))])
+      : actions.length ? actions : [t("plantAnalysis.actionNothingNow")];
     const answerConclusions = unique([
       conclusionForResolution(pestsResolution, t),
       conclusionForResolution(rootResolution, t),
@@ -557,7 +560,7 @@ export function PlantAnalysisSection({
           ])
         : "";
     return { meaningfulObservations, keyTakeaway, likelyExplanation, lowConfidenceHypotheses, activeActions, whatNotToDo, answerConclusions, followUp, density };
-  }, [analysis, hypothesisResolutions, locale, milestones, plant, t]);
+  }, [analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
 
   if (!analysis || !view) {
     return null;
@@ -584,7 +587,7 @@ export function PlantAnalysisSection({
 
   if (conversationalState.enabled) {
     const todayActions =
-      careActionState?.isActionable && careActionState.actionType !== "check_soil" && canonicalActionText
+      careActionState?.isActionable && canonicalActionText
         ? [canonicalActionText]
         : conversationalState.todayActions.filter((action) => {
             if (careActionState?.actionType === "water") {

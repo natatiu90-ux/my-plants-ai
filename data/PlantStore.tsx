@@ -323,6 +323,8 @@ function localizedResultSummary(value: PlantFollowUp["summary"], locale: "en" | 
 
 export function PlantStoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PlantState>(emptyState);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
   const [status, setStatus] = useState<StoreStatus>("loading");
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -595,9 +597,10 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
     [state.hypothesisResolutions]
   );
 
+  // Keep the resolver stable when a signed URL is saved into the photo collection.
   const ensureFullPhotoUrl = useCallback(
     async (photoId: string) => {
-      const photo = state.photos.find((item) => item.id === photoId);
+      const photo = latestStateRef.current.photos.find((item) => item.id === photoId);
       if (!repositories || !photo?.storagePath) {
         return photo?.url;
       }
@@ -607,13 +610,14 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         return photo.url;
       }
 
-      setState((current) => ({
-        ...current,
-        photos: current.photos.map((item) => (item.id === photoId ? { ...item, url: fullUrl } : item))
-      }));
+      setState((current) => {
+        const existing = current.photos.find((item) => item.id === photoId);
+        if (!existing || existing.storagePath !== photo.storagePath || existing.url === fullUrl) return current;
+        return { ...current, photos: current.photos.map((item) => item.id === photoId ? { ...item, url: fullUrl } : item) };
+      });
       return fullUrl;
     },
-    [repositories, state.photos]
+    [repositories]
   );
 
   const roomExists = useCallback(
@@ -1754,17 +1758,19 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       const revisionId = revisionResult.revisionId;
 
       const raw = input.structuredResult ?? {};
-      const condition = typeof raw.condition === "string" ? (raw.condition as Plant["status"]) : undefined;
       const nextAction = typeof raw.nextAction === "string" && raw.nextAction !== "none" ? (raw.nextAction as Plant["nextAction"]) : raw.nextAction === "none" ? null : undefined;
       const nextCheckInDays = typeof raw.nextCheckInDays === "number" ? raw.nextCheckInDays : undefined;
-      const summary = raw.summary && typeof raw.summary === "object" ? (raw.summary as PlantAnalysisRecord["summary"]) : undefined;
       const nextCheckAt = nextCheckInDays != null ? toDateKey(addDays(new Date(), nextCheckInDays)) : undefined;
-
-      if (condition || nextAction !== undefined || nextCheckAt) {
+      const latestPlant = latestStateRef.current.plants.find((plant) => plant.id === plantId);
+      // A recommendation revision must not undo a recorded soil check or watering schedule.
+      const preserveCareSchedule = Boolean(latestPlant && (latestPlant.lastSoilCheckedAt || latestPlant.lastWateredAt) &&
+        (latestPlant.nextAction === "water" || latestPlant.nextAction === "check_soil" || latestPlant.careScheduleStatus === "active"));
+      const updateSchedule = !preserveCareSchedule && (nextAction !== undefined || Boolean(nextCheckAt));
+      if (updateSchedule && latestPlant) {
         await repositories.plants.updateRecommendationState(plantId, {
-          nextAction: nextAction ?? null,
-          nextCheckAt: nextCheckAt ?? state.plants.find((plant) => plant.id === plantId)?.nextCheckAt ?? null,
-          careScheduleStatus: nextCheckAt ? "active" : state.plants.find((plant) => plant.id === plantId)?.careScheduleStatus,
+          nextAction: nextAction === undefined ? latestPlant.nextAction : nextAction,
+          nextCheckAt: nextCheckAt ?? latestPlant.nextCheckAt ?? null,
+          careScheduleStatus: nextCheckAt ? "active" : latestPlant.careScheduleStatus,
           notificationDueCycleKey: null
         });
       }
@@ -1793,10 +1799,10 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       setState((current) => ({
         ...current,
         plants: current.plants.map((plant) =>
-          plant.id === plantId
+          plant.id === plantId && updateSchedule
             ? {
                 ...plant,
-                nextAction: nextAction ?? null,
+                nextAction: nextAction === undefined ? plant.nextAction : nextAction,
                 nextCheckAt: nextCheckAt ?? plant.nextCheckAt,
                 careScheduleStatus: nextCheckAt ? "active" : plant.careScheduleStatus,
                 notificationDueCycleKey: undefined,
