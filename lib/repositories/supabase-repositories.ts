@@ -401,12 +401,12 @@ export class PlantRepository {
     assertNoError(error);
   }
 
-  async markWatered(plantId: string, nextCheckAt: string) {
+  async markWatered(plantId: string, nextCheckAt: string, wateredOn?: string) {
     const { error } = await this.supabase
       .from("plants")
       .update({
         next_action: "none",
-        last_watered_at: new Date().toISOString(),
+        last_watered_at: wateredOn ? wateredOn + "T12:00:00.000Z" : new Date().toISOString(),
         next_check_at: `${nextCheckAt}T12:00:00.000Z`,
         care_schedule_status: "active",
         notification_due_cycle_key: null
@@ -1130,7 +1130,8 @@ export class CareEventRepository {
       .from("care_events")
       .select("*")
       .eq("user_id", this.user.id)
-      .order("event_date", { ascending: false });
+      .order("event_date", { ascending: false })
+      .order("created_at", { ascending: false });
 
     assertNoError(error);
     return (data ?? []).map(mapCareEvent);

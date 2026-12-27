@@ -924,7 +924,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
           : null;
         if (lastWateredAt) {
           postCreateStage = "create_watering_event";
-          await runPostCreateStage("create_watering_event", () => repositories.careEvents.addCareEvent(plant.id, { type: "watered", eventDate: lastWateredAt }));
+          await runPostCreateStage("create_watering_event", () => repositories.careEvents.addCareEvent(plant.id, { type: "watered", eventDate: lastWateredAt, metadata: { milestoneId: wateringMilestone?.id ?? "" } }));
         }
 
         const analysis = input.analysis;
@@ -979,7 +979,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
           hypothesisResolutions: current.hypothesisResolutions,
           careEvents: [
             ...(input.lastWateredAt
-              ? [{ id: `${plant.id}-watered-${Date.now()}`, plantId: plant.id, type: "watered" as const, createdAt: input.lastWateredAt }]
+              ? [{ id: `${plant.id}-watered-${Date.now()}`, plantId: plant.id, type: "watered" as const, createdAt: input.lastWateredAt, metadata: { milestoneId: wateringMilestone?.id ?? "" } }]
               : []),
             ...current.careEvents
           ]
@@ -1190,13 +1190,13 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
           careScheduleStatus: "active",
           notificationDueCycleKey: null
         });
-        await repositories.careEvents.addCareEvent(plantId, { type: "watered", eventDate: milestone.eventDate, metadata: { source: "manual_history" } });
+        await repositories.careEvents.addCareEvent(plantId, { type: "watered", eventDate: milestone.eventDate, metadata: { source: "manual_history", milestoneId: milestone.id } });
         wateringCareEvent = {
           id: `${plantId}-manual-watered-${Date.now()}`,
           plantId,
           type: "watered",
           createdAt: milestone.eventDate,
-          metadata: { source: "manual_history" }
+          metadata: { source: "manual_history", milestoneId: milestone.id }
         };
       }
       const followUpReason = reasonForMilestone(milestone.type);
@@ -1263,8 +1263,10 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       const checkInDays = currentPlant ? nextSoilCheckAfterWatering({ plant: currentPlant, room: currentRoom, weather }) : 4;
       const nextCheckAt = toDateKey(addDays(new Date(), checkInDays));
       if (!repositories || !currentPlant) throw new Error("Plant collection is not ready.");
-      await repositories.plants.markWatered(plantId, nextCheckAt);
-      await repositories.careEvents.addCareEvent(plantId, { type: "watered" });
+      const recordedAt = new Date();
+      const wateredOn = toDateKey(recordedAt);
+      await repositories.plants.markWatered(plantId, nextCheckAt, wateredOn);
+      await repositories.careEvents.addCareEvent(plantId, { type: "watered", eventDate: wateredOn, metadata: { source: "direct_water" } });
       setState((current) => ({
         ...current,
         plants: current.plants.map((plant) =>
@@ -1272,14 +1274,14 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             ? {
                 ...plant,
                 nextAction: null,
-                lastWateredAt: toDateKey(new Date()),
+                lastWateredAt: wateredOn,
                 nextCheckAt,
                 careScheduleStatus: "active",
                 notificationDueCycleKey: undefined
               }
             : plant
         ),
-        careEvents: [{ id: `${plantId}-watered-${Date.now()}`, plantId, type: "watered", createdAt: toDateKey(new Date()) }, ...current.careEvents]
+        careEvents: [{ id: `${plantId}-watered-${Date.now()}`, plantId, type: "watered", createdAt: wateredOn, metadata: { source: "direct_water", recordedAt: recordedAt.toISOString() } }, ...current.careEvents]
       }));
     },
     [repositories, state.plants, state.rooms, state.homes]
@@ -1348,12 +1350,15 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         careScheduleStatus: resolution.careScheduleStatus,
         notificationDueCycleKey: null
       });
-      await repositories.careEvents.addCareEvent(plantId, { type: "soil_checked", metadata: { result, followUp: resolution.replacementRecommendationId ?? "next_check_scheduled" } });
       console.info("care_schedule_recalculated", { result, profile: resolution.profile, nextCheckAt: resolution.nextCheckAt, checkInDays: resolution.checkInDays });
       const milestone = await repositories.milestones.addMilestone(plantId, {
         type: "soil_checked",
         eventDate: checkedAt,
         note
+      });
+      await repositories.careEvents.addCareEvent(plantId, {
+        type: "soil_checked", eventDate: checkedAt,
+        metadata: { milestoneId: milestone.id, result, followUp: resolution.replacementRecommendationId ?? "next_check_scheduled" }
       });
       console.info("care_save_completed", {
         plantId,
@@ -1379,7 +1384,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             : plant
         ),
         careEvents: [
-          { id: `${plantId}-soil-${Date.now()}`, plantId, type: "soil_checked", createdAt: checkedAt, metadata: { result } },
+          { id: `${plantId}-soil-${Date.now()}`, plantId, type: "soil_checked", createdAt: checkedAt, metadata: { result, milestoneId: milestone.id } },
           ...current.careEvents
         ],
         milestones: [milestone, ...current.milestones],
@@ -1462,7 +1467,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         const wateringEventDate = eventDate as string;
         const nextCheckAt = toDateKey(addDays(new Date(`${wateringEventDate}T12:00:00`), 4));
         const milestone = await upsertBaselineMilestone("watered", wateringEventDate);
-        await repositories.careEvents.addCareEvent(plantId, { type: "watered", eventDate: wateringEventDate, metadata: { source: "baseline_history" } });
+        await repositories.careEvents.addCareEvent(plantId, { type: "watered", eventDate: wateringEventDate, metadata: { source: "baseline_history", milestoneId: milestone.id } });
         await repositories.plants.updateRecommendationState(plantId, {
           nextAction: state.plants.find((plant) => plant.id === plantId)?.nextAction ?? null,
           nextCheckAt,
@@ -1478,7 +1483,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
               : plant
           ),
           milestones: [milestone, ...current.milestones.filter((item) => item.id !== milestone.id)],
-          careEvents: [{ id: `${plantId}-baseline-watered-${Date.now()}`, plantId, type: "watered", createdAt: wateringEventDate, metadata: { source: "baseline_history" } }, ...current.careEvents]
+          careEvents: [{ id: `${plantId}-baseline-watered-${Date.now()}`, plantId, type: "watered", createdAt: wateringEventDate, metadata: { source: "baseline_history", milestoneId: milestone.id } }, ...current.careEvents]
         }));
         return;
       }

@@ -17,3 +17,10 @@ export function planSlot(files: StoredSlot[], key: string, now: number) {
   if (locks.filter(f => age(f) < hour).length >= 20) return { kind: "limited" as const };
   return { kind: "new" as const, slot: String(last+1), expired: files.filter(f => age(f) > hour * 2).map(f=>f.name) };
 }
+
+// A deployment must never share objects or encryption contexts across environments.
+export function guardBucket(env?: string, branch?: string) {
+  if (env === "production") return "my-plants-production-ai-v1";
+  if (env === "preview" && branch === "fix/ai-analysis-terra-preview") return "my-plants-preview-ai-v1";
+  return null;
+}

@@ -1076,10 +1076,12 @@ export async function POST(request: Request) {
     console.info("plant_ai_cache_hit", { analysisMode });
     return NextResponse.json({ ...admission.result, trace, cached: true });
   }
-  if (admission.kind !== "new") return diagnosticResponse(
-    admission.kind === "pending" ? "Analysis already in progress." : "Analysis limit reached. Try later.",
-    429, undefined, "request_guard", trace
-  );
+  if (admission.kind === "pending") {
+    console.info("plant_ai_wait", { analysisMode });
+    return NextResponse.json({ok:false, error:"Analysis already in progress.", stage:"request_guard"},
+      {status:429, headers:{"X-Plant-AI-State":"pending","Retry-After":"3","Cache-Control":"no-store"}});
+  }
+  if (admission.kind === "limited") return diagnosticResponse("Analysis limit reached. Try later.", 429, undefined, "request_guard", trace);
   console.info("plant_ai_admitted", {analysisMode, shared: Boolean(admission.slot)});
   let requestSucceeded = false;
   const controller = new AbortController();

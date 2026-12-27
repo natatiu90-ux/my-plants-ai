@@ -399,18 +399,25 @@ function RecommendationAutoRefresh({
   onRefresh: () => void;
 }) {
   const lastStartedKeyRef = useRef<string | null>(null);
+  const queuedKey = useRef<string | null>(null);
 
   const onRefreshRef = useRef(onRefresh);
   useEffect(() => { onRefreshRef.current = onRefresh; }, [onRefresh]);
 
   useEffect(() => {
-    if (!shouldRefresh) return;
+    if (status === "loading") {
+      queuedKey.current = shouldRefresh && refreshKey !== lastStartedKeyRef.current ? refreshKey : null;
+      return;
+    }
+    const queued = queuedKey.current === refreshKey;
+    if (!shouldRefresh) { queuedKey.current = null; return; }
 
-    if (!refreshKey || status === "loading" || status === "error" || lastStartedKeyRef.current === refreshKey) {
+    if (!refreshKey || (status === "error" && !queued) || lastStartedKeyRef.current === refreshKey) {
       return;
     }
 
     const timer = window.setTimeout(() => {
+      queuedKey.current = null;
       lastStartedKeyRef.current = refreshKey;
       onRefreshRef.current();
     }, 0);

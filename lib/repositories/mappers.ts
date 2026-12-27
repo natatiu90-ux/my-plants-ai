@@ -309,7 +309,7 @@ export function mapCareEvent(row: CareEventRow): PlantCareEvent {
     plantId: row.plant_id,
     type: row.type,
     createdAt: toDateKey(row.event_date) ?? row.created_at,
-    metadata: row.metadata ?? undefined
+    metadata: { ...row.metadata, recordedAt: row.created_at }
   };
 }
 

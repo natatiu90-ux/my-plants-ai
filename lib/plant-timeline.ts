@@ -103,7 +103,7 @@ function milestoneToEvent(milestone: PlantMilestone): PlantTimelineEvent | null 
     plantId: milestone.plantId,
     kind,
     occurredAt: milestone.eventDate,
-    sortAt: sortAt(milestone.eventDate, milestone.updatedAt ?? milestone.createdAt),
+    sortAt: careSort(milestone.eventDate, milestone.createdAt),
     title: milestoneTitle(kind, milestone),
     body: milestoneBody(kind, milestone),
     origin: "plant_milestones",
@@ -139,7 +139,7 @@ function careEventToEvent(event: PlantCareEvent): PlantTimelineEvent | null {
     plantId: event.plantId,
     kind,
     occurredAt: eventDate,
-    sortAt: sortAt(event.createdAt),
+    sortAt: careSort(eventDate, event.metadata?.recordedAt ?? event.createdAt),
     title,
     body,
     origin: "care_events",
@@ -245,17 +245,39 @@ function analysisToEvent(analysis: PlantAnalysisRecord, locale: "en" | "ru"): Pl
   };
 }
 
-function dedupeKey(event: PlantTimelineEvent) {
-  if (event.kind === "watering" || event.kind === "soil_check" || event.kind === "repotting_unknown") {
-    return [event.plantId, event.kind, event.occurredAt ?? "unknown"].join(":");
-  }
-  return event.id;
+function careSort(day: string | null, recorded: string) {
+  // Preserve the chosen calendar day even for backdated actions.
+  return day ? day.slice(0,10) + "T" + (recorded.split("T")[1] ?? "00:00:00Z") : recorded;
 }
 
-function eventRank(event: PlantTimelineEvent) {
-  if (event.origin === "plant_milestones") return 0;
-  if (event.origin === "care_events") return 1;
-  return 2;
+function distinctEvents(events: PlantTimelineEvent[]) {
+  const unique = new Map(events.map(e => [e.kind === "repotting_unknown" ? e.kind : e.id, e]));
+  const matched = new Set<string>();
+  const legacy: PlantTimelineEvent[] = [];
+  for (const e of unique.values()) {
+    if (e.origin !== "care_events" || !["watering","soil_check"].includes(e.kind)) continue;
+    const metadata = (e.payload?.careEvent as PlantCareEvent).metadata;
+    if (metadata?.source === "direct_water") continue;
+    if (!metadata?.milestoneId) { legacy.push(e); continue; }
+    const pair = unique.get("plant_milestones:" + metadata.milestoneId);
+    if (pair && pair.kind === e.kind) {
+      matched.add(pair.id);
+      unique.delete(e.id);
+    }
+  }
+  // Old rows lack a link. Match at most one care row per milestone, never
+  // collapse two checks or two waterings from the same source by day.
+  const available = new Map<string,number>();
+  const group = (e:PlantTimelineEvent) => e.kind + "/" + e.occurredAt?.slice(0,10);
+  for (const e of unique.values()) {
+    if (e.origin === "plant_milestones" && !matched.has(e.id) && e.occurredAt)
+      available.set(group(e), (available.get(group(e)) ?? 0)+1);
+  }
+  for (const e of legacy) {
+    const n = available.get(group(e)) ?? 0;
+    if (n) { unique.delete(e.id); available.set(group(e),n-1); }
+  }
+  return Array.from(unique.values());
 }
 
 export function buildPlantTimeline(input: TimelineInput): PlantTimelineEvent[] {
@@ -277,16 +299,7 @@ export function buildPlantTimeline(input: TimelineInput): PlantTimelineEvent[] {
     ...photoToEvents(input.photos)
   ].filter((event): event is PlantTimelineEvent => Boolean(event && event.plantId === input.plantId));
 
-  const deduped = new Map<string, PlantTimelineEvent>();
-  for (const event of candidates) {
-    const key = dedupeKey(event);
-    const current = deduped.get(key);
-    if (!current || eventRank(event) < eventRank(current)) {
-      deduped.set(key, event);
-    }
-  }
-
-  return Array.from(deduped.values()).sort((a, b) => {
+  return distinctEvents(candidates).sort((a, b) => {
     const byDate = b.sortAt.localeCompare(a.sortAt);
     if (byDate !== 0) return byDate;
     const byKind = a.kind.localeCompare(b.kind);
