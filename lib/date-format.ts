@@ -16,6 +16,13 @@ export function toDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+// Timestamps represent instants, while a date picked on the calendar is already local.
+export function localDay(value: string) {
+  if (value.length === 10) return value;
+  const instant = new Date(value);
+  return Number.isFinite(instant.getTime()) ? toDateKey(instant) : value.slice(0, 10);
+}
+
 export function formatRelativeDate(dateKey: string | null | undefined, locale: Locale, fallback: string) {
   if (!dateKey) {
     return fallback;
@@ -48,4 +55,5 @@ export function formatLongDate(dateKey: string, locale: Locale) {
     year: "numeric"
   }).format(new Date(`${dateKey}T12:00:00`));
 }
+
 

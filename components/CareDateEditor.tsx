@@ -17,7 +17,7 @@ export function CareDateEditor({
   isUnknown?: boolean;
   disabled?: boolean;
   onSaveDate: (date: string) => void;
-  onSaveUnknown: () => void;
+  onSaveUnknown?: () => void;
 }) {
   const { locale, t } = useI18n();
   const inputId = useId();
@@ -66,9 +66,9 @@ export function CareDateEditor({
           </button>
         </div>
       ) : null}
-      <button type="button" disabled={disabled} onClick={onSaveUnknown} className="mt-2 min-h-10 w-full rounded-[15px] bg-white/80 px-3 text-sm font-extrabold text-[#6f675c] disabled:opacity-60">
+      {onSaveUnknown && <button type="button" disabled={disabled} onClick={onSaveUnknown} className="mt-2 min-h-10 w-full rounded-[15px] bg-white/80 px-3 text-sm font-extrabold text-[#6f675c] disabled:opacity-60">
         {t("baseline.dontRemember")}
-      </button>
+      </button>}
     </div>
   );
 }

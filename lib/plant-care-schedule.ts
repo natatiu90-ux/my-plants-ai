@@ -9,6 +9,8 @@ function checkedDate(now: Date, days: number) {
 // Initial visual analysis is only a provisional soil schedule. A request to
 // take another photo is never a soil interval or permission to water.
 export function initialSoilSchedule(action?: PlantAction, days?: number | null, wateredAt?: string, now = new Date()): SoilSchedule {
+  // A photo alone cannot establish when the soil was last wet.
+  if (!wateredAt && action !== "take_photo") return { nextAction: "check_soil", nextCheckAt: toDateKey(now) };
   const base = wateredAt ? new Date(`${wateredAt.slice(0, 10)}T12:00:00`) : now;
   const interval = action === "take_photo" || days == null || !Number.isFinite(days) ? 4 : days;
   return { nextAction: action === "water" || action === "check_soil" ? "check_soil" : null, nextCheckAt: checkedDate(base, interval) };

@@ -1,3 +1,4 @@
+import { localDay } from "../date-format";
 import { legacyRevisionMetadataKey } from "@/lib/recommendation-revision-persistence";
 import type {
   PhotoType,
@@ -234,7 +235,7 @@ export function mapPlant(row: PlantRow): Plant {
     nextCheckAt: toDateKey(row.next_check_at),
     careScheduleStatus: row.care_schedule_status ?? "active",
     notificationEnabled: row.notification_enabled ?? true,
-    lastNotificationSentAt: toDateKey(row.last_notification_sent_at),
+    lastNotificationSentAt: (row.last_notification_sent_at ? localDay(row.last_notification_sent_at) : undefined),
     notificationDueCycleKey: row.notification_due_cycle_key ?? undefined,
     roomKey: row.room_key ?? row.room_id ?? undefined,
     lightConditionKey: "light.mediumIndirect",
@@ -253,7 +254,7 @@ export function mapPhoto(row: PlantPhotoRow): PlantPhoto {
     storagePath: row.storage_path,
     type: row.photo_type,
     recordedAt: row.created_at,
-    createdAt: toDateKey(row.created_at) ?? row.created_at,
+    createdAt: (row.created_at ? localDay(row.created_at) : undefined) ?? row.created_at,
     isCover: row.is_cover,
     analysis: { status: "pending" }
   };
@@ -270,7 +271,7 @@ export function mapRoom(row: RoomRow): Room {
     temperatureRelative: row.temperature_relative ?? undefined,
     hasAirConditioning: row.has_air_conditioning ?? undefined,
     notes: row.notes ?? undefined,
-    createdAt: toDateKey(row.created_at) ?? row.created_at,
+    createdAt: (row.created_at ? localDay(row.created_at) : undefined) ?? row.created_at,
     updatedAt: row.updated_at ?? undefined
   };
 }
@@ -285,7 +286,7 @@ export function mapHome(row: HomeRow): HomeContext {
     humidityLevel: row.humidity_level ?? undefined,
     hasAirConditioning: row.has_air_conditioning ?? undefined,
     notes: row.notes ?? undefined,
-    createdAt: toDateKey(row.created_at) ?? row.created_at,
+    createdAt: (row.created_at ? localDay(row.created_at) : undefined) ?? row.created_at,
     updatedAt: row.updated_at ?? undefined
   };
 }
@@ -393,8 +394,8 @@ export function mapAnalysis(row: PlantAnalysisRow): PlantAnalysisRecord {
     rawResult: isRawAnalysis(row.raw_result),
     model: row.model ?? undefined,
     recordedAt: row.created_at,
-    createdAt: toDateKey(row.created_at) ?? row.created_at,
-    resolvedAt: toDateKey(row.resolved_at) ?? undefined
+    createdAt: (row.created_at ? localDay(row.created_at) : undefined) ?? row.created_at,
+    resolvedAt: (row.resolved_at ? localDay(row.resolved_at) : undefined) ?? undefined
   };
 }
 
@@ -431,8 +432,8 @@ export function mapHypothesisResolution(row: PlantHypothesisResolutionRow): Plan
     status: row.status,
     userResult: row.user_result,
     evidenceSource: row.evidence_source,
-    resolvedAt: toDateKey(row.resolved_at) ?? row.resolved_at,
-    createdAt: toDateKey(row.created_at) ?? row.created_at
+    resolvedAt: (row.resolved_at ? localDay(row.resolved_at) : undefined) ?? row.resolved_at,
+    createdAt: (row.created_at ? localDay(row.created_at) : undefined) ?? row.created_at
   };
 }
 

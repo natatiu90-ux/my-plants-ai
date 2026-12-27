@@ -360,8 +360,8 @@ function recommendationRefreshReason(
 
   if (changedContext.home.weather) {
     return locale === "ru"
-      ? "Теперь совет учитывает жару и то, что почва может высыхать быстрее."
-      : "The advice now accounts for heat and faster soil drying.";
+      ? "Теперь совет учитывает обновлённый прогноз погоды."
+      : "The advice now reflects the updated weather forecast.";
   }
 
   if (changedContext.room.assignment && currentSnapshot.room?.name) {
@@ -1525,7 +1525,6 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
                   label={t("baseline.dateLabel")}
                   disabled={baselineSaving}
                   onSaveDate={(date) => void saveBaselineAnswer(baselineQuestion, date)}
-                  onSaveUnknown={() => void saveBaselineAnswer(baselineQuestion, undefined, true)}
                 />
               </div>
             </>
@@ -1585,6 +1584,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         </section>
       ) : null}
       <PlantAnalysisSection
+        healthStatus={derivedHealthStatus?.status}
         key={plant.id}
         analysis={displayAnalysis}
         plant={plant}

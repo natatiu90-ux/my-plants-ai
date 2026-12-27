@@ -12,8 +12,23 @@ export type LegacyRoomImportGroup = {
 
 export const noHomeSelectionId = "__no_home__";
 
+const roomAliases = new Map([
+  ["гостиная", "living room"], ["спальня", "bedroom"], ["кухня", "kitchen"],
+  ["ванная", "bathroom"], ["кабинет", "office"], ["балкон", "balcony"]
+]);
+
 export function normalizeRoomName(name: string) {
-  return name.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  const clean = name.trim().replace(/\s+/g, " ").toLowerCase();
+  return roomAliases.get(clean) ?? clean;
+}
+
+export function distinctRoomOptions<T extends Pick<Room, "id" | "name" | "homeId">>(rooms: T[], selected?: string) {
+  const options = new Map<string,T>();
+  for (const room of rooms) {
+    const key = JSON.stringify([room.homeId ?? null, normalizeRoomName(room.name)]);
+    if (!options.has(key) || selected === room.id) options.set(key, room);
+  }
+  return Array.from(options.values());
 }
 
 export function buildLegacyRoomImportGroups(input: {
@@ -215,3 +230,4 @@ export function formatEnvironmentContextForPrompt(context: ReturnType<typeof bui
   }
   return JSON.stringify(context);
 }
+

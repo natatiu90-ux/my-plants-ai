@@ -309,6 +309,7 @@ function latestResolution(resolutions: PlantHypothesisResolution[]) {
 }
 
 export function PlantAnalysisSection({
+  healthStatus,
   analysis,
   plant,
   milestones,
@@ -321,6 +322,7 @@ export function PlantAnalysisSection({
   onAddPhoto,
   onRetryRecommendationRefresh
 }: {
+  healthStatus?: import("@/lib/plant-health-status").PlantHealthStatus;
   analysis?: PlantAnalysisRecord;
   plant: Plant;
   milestones: PlantMilestone[];
@@ -468,7 +470,9 @@ export function PlantAnalysisSection({
         .map((item) => classifyObservation(item, t))
     ]).map((item) => cleanObservationText(item, t));
     const keyTakeaway =
-      analysis.condition === "healthy" && activeHypotheses.length === 0
+      healthStatus === "healthy" && activeHypotheses.length > 0
+        ? t("plantAnalysis.statusStableWatch")
+        : (healthStatus === "healthy" || (!healthStatus && analysis.condition === "healthy")) && activeHypotheses.length === 0
         ? t("plantAnalysis.statusLooksOkay")
         : wasRepottedRecently
           ? t("plantAnalysis.statusRecovering")
@@ -561,7 +565,7 @@ export function PlantAnalysisSection({
           ])
         : "";
     return { meaningfulObservations, keyTakeaway, likelyExplanation, lowConfidenceHypotheses, activeActions, whatNotToDo, answerConclusions, followUp, density };
-  }, [analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
+  }, [healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
 
   if (!analysis || !view) {
     return null;

@@ -223,7 +223,7 @@ function healthMeta(status: PlantHealthStatus, reason: string): DerivedPlantHeal
   return { status: "healthy", labelKey: "status.healthy", messageKey: "plantHealth.healthy", reason };
 }
 
-export function derivePlantHealthStatus(input: {
+function baseHealthStatus(input: {
   plant: Plant;
   analysis?: PlantAnalysisRecord;
   careActionState?: DerivedCareActionState | null;
@@ -302,6 +302,20 @@ export function derivePlantHealthStatus(input: {
 }
 
 
+
+export function derivePlantHealthStatus(input: Parameters<typeof baseHealthStatus>[0]): DerivedPlantHealthStatus {
+  const result = baseHealthStatus(input);
+  if (result.status === "healthy" && result.reason !== "unclear_photo_no_new_health_evidence" &&
+      visualPolicy(input.analysis, input.now, false) !== "history" && visualPolicy(input.analysis, input.now, false) !== "stale" &&
+      input.analysis?.rawResult?.hypotheses?.some(h => h.status === "supported" && (h.confidence ?? 0) >= 0.55 &&
+        h.type !== "soil_condition" && h.type !== "repotting")) return healthMeta("watch", "supported_visual_concern");
+  const care = input.careActionState;
+  if (care && care.status !== "blocked" && result.status === "needs_attention" &&
+      !plantNeedsAttentionToday(care, result.status, input.followUps ?? [], input.now)) {
+    return healthMeta("watch", "monitor_without_due_task");
+  }
+  return result;
+}
 
 // A health badge can remain during recovery even when nothing is due today.
 export function plantNeedsAttentionToday(care: DerivedCareActionState | undefined, health: PlantHealthStatus | undefined, followUps: PlantFollowUp[], now = new Date()) {

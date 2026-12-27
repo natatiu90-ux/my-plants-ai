@@ -194,7 +194,7 @@ function localizedMessage(
       return {
         ru:
           heatRisk === "high" || heatRisk === "elevated"
-            ? `Почва сухая, а жара ускоряет потерю влаги. Полей ${ruName} сейчас и убедись, что лишняя вода свободно уходит.`
+            ? `Почва сухая, а по прогнозу жара может ускорить высыхание. Полей ${ruName} сейчас и убедись, что лишняя вода свободно уходит.`
             : `Для ${ruName} сухая почва означает, что пора полить.`,
         en:
           heatRisk === "high" || heatRisk === "elevated"
@@ -211,8 +211,8 @@ function localizedMessage(
   if (result === "slightly_damp") {
     if (heatRisk === "high" || heatRisk === "elevated") {
       return {
-        ru: `Пока не поливай. Из-за жары проверь почву снова через ${days ?? 1} ${days === 1 ? "день" : days != null && days >= 2 && days <= 4 ? "дня" : "дней"}.`,
-        en: `Do not water yet. Because it is hot, check the soil again in ${days ?? 1} ${days === 1 ? "day" : "days"}.`
+        ru: `Пока не поливай. По прогнозу возможна жара, поэтому проверь почву снова через ${days ?? 1} ${days === 1 ? "день" : days != null && days >= 2 && days <= 4 ? "дня" : "дней"}.`,
+        en: `Do not water yet. With hot weather forecast, check the soil again in ${days ?? 1} ${days === 1 ? "day" : "days"}.`
       };
     }
     if (profile === "drought_tolerant") {
@@ -251,7 +251,9 @@ export function calculateSoilCheckCareResolution(
   const profile = soilCareProfileForPlant(plant);
   const drainageConcern = hasPoorDrainage(hypothesisResolutions);
   const next = deriveNextPlantAction({ plant, soilResult: result, profile, milestones, hypothesisResolutions, room: context.room, weather: context.weather });
-  const heatRisk = soilDryingRisk({ weather: context.weather, plant, room: context.room });
+  const weather = context.weather;
+  const heatRisk = weather?.status === "available" && (weather.heatLevel === "hot" || weather.heatLevel === "extreme")
+    ? soilDryingRisk({ weather, plant, room: context.room }) : "normal";
 
   return {
     profile,
@@ -274,4 +276,5 @@ export function nextSoilCheckAfterWatering(input: {
   const baseDays = profile === "drought_tolerant" ? 5 : profile === "moisture_loving" ? 2 : 4;
   return adjustSoilCheckDaysForWeather(baseDays, { weather: input.weather, plant: input.plant, room: input.room }) ?? baseDays;
 }
+
 

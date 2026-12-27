@@ -1,4 +1,5 @@
 "use client";
+import { distinctRoomOptions } from "@/lib/home-room-context";
 
 import { useEffect } from "react";
 import { ChevronsUpDown } from "lucide-react";
@@ -21,7 +22,7 @@ export function LocationPicker({
 }) {
   const { t } = useI18n();
   const { homes, rooms } = usePlantStore();
-  const filteredRooms = rooms.filter((room) => (homeId ? room.homeId === homeId : !room.homeId));
+  const filteredRooms = distinctRoomOptions(rooms.filter((room) => (homeId ? room.homeId === homeId : !room.homeId)), roomId);
   const effectiveRoomId = homeId && !filteredRooms.some((room) => room.id === roomId) ? filteredRooms[0]?.id : roomId;
   const fieldClassName = "block h-12 w-full min-w-0 max-w-full appearance-none rounded-[18px] bg-transparent px-4 pr-12 text-base text-[#4f4940] outline-none";
   const labelClassName = "block min-w-0 text-sm font-extrabold text-[#4f4940]";

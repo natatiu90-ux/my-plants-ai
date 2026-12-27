@@ -1,3 +1,4 @@
+import { localDay } from "./date-format";
 import { translated, wrongLanguage } from "./analysis-locale";
 import { photoTaskCopy } from "./plant-follow-ups";
 import type { TranslationKey } from "@/i18n/dictionaries";
@@ -8,6 +9,7 @@ export type PlantTimelineEventKind =
   | "watering"
   | "soil_check"
   | "repotting"
+  | "watering_unknown"
   | "repotting_unknown"
   | "pruning"
   | "photo_added"
@@ -47,7 +49,7 @@ type TimelineInput = {
 
 function dateKey(value: string | null | undefined) {
   if (!value) return null;
-  return value.slice(0, 10);
+  return localDay(value);
 }
 
 function sortAt(value: string | null | undefined, fallback?: string | null) {
@@ -59,6 +61,7 @@ function milestoneKind(milestone: PlantMilestone): PlantTimelineEventKind | null
   if (milestone.type === "watered") return "watering";
   if (milestone.type === "soil_checked") return "soil_check";
   if (milestone.type === "repotted") return "repotting";
+  if (milestone.type === "watering_unknown") return "watering_unknown";
   if (milestone.type === "repotting_unknown") return "repotting_unknown";
   if (milestone.type === "pruned") return "pruning";
   if (milestone.type === "follow_up_completed") return "followup_completed";
@@ -74,6 +77,7 @@ function milestoneTitle(kind: PlantTimelineEventKind, milestone: PlantMilestone)
   if (kind === "watering") return "milestones.watered.title";
   if (kind === "soil_check") return "milestones.soil_checked.title";
   if (kind === "repotting") return "milestones.repotted.title";
+  if (kind === "watering_unknown") return "milestones.watering_unknown.title";
   if (kind === "repotting_unknown") return "milestones.repotting_unknown.title";
   if (kind === "pruning") return "milestones.pruned.title";
   if (kind === "followup_completed" || kind === "checkin_completed") return "milestones.follow_up_completed.title";
@@ -88,6 +92,7 @@ function milestoneBody(kind: PlantTimelineEventKind, milestone: PlantMilestone):
   if (kind === "watering") return "milestones.watered.description";
   if (kind === "soil_check") return "milestones.soil_checked.description";
   if (kind === "repotting") return "milestones.repotted.description";
+  if (kind === "watering_unknown") return "milestones.watering_unknown.description";
   if (kind === "repotting_unknown") return "milestones.repotting_unknown.description";
   if (kind === "pruning") return "milestones.pruned.description";
   if (kind === "followup_completed" || kind === "checkin_completed") return "milestones.follow_up_completed.description";
@@ -240,7 +245,7 @@ function analysisToEvent(analysis: PlantAnalysisRecord, locale: "en" | "ru"): Pl
     id: `plant_analyses:${analysis.id}`,
     plantId: analysis.plantId,
     kind: "checkin_completed",
-    occurredAt: dateKey(analysis.createdAt),
+    occurredAt: dateKey(recorded(analysis)),
     sortAt: sortAt(recorded(analysis)),
     title: "milestones.follow_up_completed.title",
     body: translated(raw?.photoComparison?.message,locale) || translated(analysis.summary,locale) || "milestones.follow_up_completed.description",
@@ -251,11 +256,16 @@ function analysisToEvent(analysis: PlantAnalysisRecord, locale: "en" | "ru"): Pl
 
 function careSort(day: string | null, recorded: string) {
   // Preserve the chosen calendar day even for backdated actions.
-  return day ? day.slice(0,10) + "T" + (recorded.split("T")[1] ?? "00:00:00Z") : recorded;
+  if (!day) return recorded;
+  const time = new Date(recorded);
+  if (!recorded.includes("T") || !Number.isFinite(time.getTime())) return day + "T00:00:00";
+  const [year, month, date] = day.split("-").map(Number);
+  time.setFullYear(year, month - 1, date);
+  return time.toISOString();
 }
 
 function distinctEvents(events: PlantTimelineEvent[]) {
-  const unique = new Map(events.map(e => [e.kind === "repotting_unknown" ? e.kind : e.id, e]));
+  const unique = new Map(events.map(e => [e.kind === "repotting_unknown" || e.kind === "watering_unknown" ? e.kind : e.id, e]));
   const matched = new Set<string>();
   const legacy: PlantTimelineEvent[] = [];
   for (const e of Array.from(unique.values())) {
@@ -304,7 +314,7 @@ export function buildPlantTimeline(input: TimelineInput): PlantTimelineEvent[] {
   ].filter((event): event is PlantTimelineEvent => Boolean(event && event.plantId === input.plantId));
 
   return distinctEvents(candidates).sort((a, b) => {
-    const byDate = b.sortAt.localeCompare(a.sortAt);
+    const byDate = Date.parse(b.sortAt) - Date.parse(a.sortAt) || 0;
     if (byDate !== 0) return byDate;
     const byKind = a.kind.localeCompare(b.kind);
     if (byKind !== 0) return byKind;

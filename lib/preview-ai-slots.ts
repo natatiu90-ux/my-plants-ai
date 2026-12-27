@@ -24,3 +24,9 @@ export function guardBucket(env?: string, branch?: string) {
   if (env === "preview" && branch === "fix/ai-analysis-terra-preview") return "my-plants-preview-ai-v1";
   return null;
 }
+
+// Keep rate-limit records for the whole window plus a grace period.
+export function expiredObjects(files: StoredSlot[], now: number) {
+  return files.filter(file => /^\d+\.(?:lock|[a-f0-9]{64}\.(?:ok|fail))$/.test(file.name) &&
+    now - Date.parse(file.created_at) > 2 * hour).map(file => file.name);
+}

@@ -1,4 +1,5 @@
 "use client";
+import { distinctRoomOptions, normalizeRoomName } from "@/lib/home-room-context";
 
 import { useState } from "react";
 import type { TranslationKey } from "@/i18n/dictionaries";
@@ -22,6 +23,8 @@ export function RoomPicker({ value, onChange }: { value?: string; onChange: (val
   const [roomName, setRoomName] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const choices = distinctRoomOptions(rooms, value);
+  const preset = (name: string) => roomOptions.find(key => normalizeRoomName(t(key)) === normalizeRoomName(name));
   const saveRoom = async () => {
     if (isSavingRoom) {
       return;
@@ -33,7 +36,7 @@ export function RoomPicker({ value, onChange }: { value?: string; onChange: (val
       return;
     }
 
-    const existingRoom = rooms.find((room) => room.name.trim().toLocaleLowerCase() === trimmedName.toLocaleLowerCase());
+    const existingRoom = choices.find((room) => normalizeRoomName(room.name) === normalizeRoomName(trimmedName));
     if (existingRoom) {
       onChange(existingRoom.id);
       setRoomName("");
@@ -41,6 +44,8 @@ export function RoomPicker({ value, onChange }: { value?: string; onChange: (val
       setIsAddingRoom(false);
       return;
     }
+    const key = preset(trimmedName);
+    if (key) { onChange(key); setIsAddingRoom(false); setRoomName(""); setError(null); return; }
     if (roomExists(trimmedName)) {
       setError(t("rooms.duplicate"));
       return;
@@ -66,7 +71,7 @@ export function RoomPicker({ value, onChange }: { value?: string; onChange: (val
   return (
     <>
       <div className="grid grid-cols-2 gap-2">
-        {roomOptions.map((roomKey) => (
+        {roomOptions.filter(key => key === value || !choices.some(room => preset(room.name) === key)).map((roomKey) => (
           <button
             key={roomKey}
             type="button"
@@ -78,7 +83,7 @@ export function RoomPicker({ value, onChange }: { value?: string; onChange: (val
             {t(roomKey)}
           </button>
         ))}
-        {rooms.map((room) => (
+        {choices.filter(room => !value || preset(room.name) !== value).map((room) => (
           <button
             key={room.id}
             type="button"

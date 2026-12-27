@@ -863,7 +863,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         throw new Error("Plant collection is not ready.");
       }
 
-      const soilSchedule = initialSoilSchedule(input.analysis?.nextAction, input.analysis?.nextCheckInDays, input.lastWateredAt);
+      const soilSchedule = initialSoilSchedule(input.lastWateredAt ? input.analysis?.nextAction : "check_soil", input.analysis?.nextCheckInDays, input.lastWateredAt);
       let plant: Plant;
       try {
         plant = await repositories.plants.createPlant({

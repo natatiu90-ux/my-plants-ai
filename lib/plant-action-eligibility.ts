@@ -118,6 +118,10 @@ export function deriveCareActionState(
   // the plant row only represents soil care.
   const legacyPhoto = plant.nextAction === "take_photo" && options.photoFollowUps !== undefined;
   if (legacyPhoto) plant = { ...plant, nextAction: null };
+  // Include legacy plants with an unverified, AI-generated first interval.
+  if (plant.careScheduleStatus === "needs_first_check" && !plant.lastWateredAt && !plant.lastSoilCheckedAt && !latestSoilResolution(hypothesisResolutions)) {
+    plant = { ...plant, nextAction: "check_soil", nextCheckAt: localDateKey(today) };
+  }
   if ((plant.nextAction === "check_soil" || plant.nextAction === "water" || hasScheduledSoilCheckDue(plant, today)) && options.isCareDataReady === false) {
     return {
       actionType: "check_soil",

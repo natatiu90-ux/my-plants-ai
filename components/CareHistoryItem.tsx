@@ -11,6 +11,7 @@ const timelineIcons: Record<PlantTimelineEventKind, string> = {
   watering: "💧",
   soil_check: "🌱",
   repotting: "🌱",
+  watering_unknown: "💧",
   repotting_unknown: "🌱",
   pruning: "✂️",
   photo_added: "📷",
@@ -112,7 +113,7 @@ function eventDateLabel(event: PlantTimelineEvent, locale: "en" | "ru", unknownD
     {
       id: event.id,
       plantId: event.plantId,
-      type: event.kind === "watering" ? "watered" : event.kind === "soil_check" ? "soil_checked" : event.kind === "repotting" ? "repotted" : event.kind === "repotting_unknown" ? "repotting_unknown" : event.kind === "pruning" ? "pruned" : event.kind === "plant_added" ? "plant_added" : "follow_up_completed",
+      type: event.kind === "watering_unknown" ? "watering_unknown" : event.kind === "watering" ? "watered" : event.kind === "soil_check" ? "soil_checked" : event.kind === "repotting" ? "repotted" : event.kind === "repotting_unknown" ? "repotting_unknown" : event.kind === "pruning" ? "pruned" : event.kind === "plant_added" ? "plant_added" : "follow_up_completed",
       createdAt: event.sortAt,
       eventDate: event.occurredAt
     },

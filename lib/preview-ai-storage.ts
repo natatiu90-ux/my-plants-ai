@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
-import { planSlot, guardBucket } from "./preview-ai-slots";
+import { planSlot, guardBucket, expiredObjects } from "./preview-ai-slots";
 
 const bucket = guardBucket(process.env.VERCEL_ENV, process.env.VERCEL_GIT_COMMIT_REF) ?? "";
 export const sharedGuard = Boolean(bucket);
@@ -55,4 +55,30 @@ export async function finishShared(owner:string,key:string,slot:string,result?:R
   const {error} = await createSupabaseAdminClient().storage.from(bucket).upload(path,
     Buffer.concat([iv,cipher.getAuthTag(),body]),{upsert:false,contentType:"application/octet-stream"});
   if(error) throw new Error("shared_finish_failed");
+}
+
+// Called independently of paid AI traffic by the authenticated daily job.
+export async function sweepExpiredAI() {
+  if (!sharedGuard) return 0;
+  const store = await privateStore();
+  const now = Date.now();
+  let removed = 0;
+  // Collect directory names before removing objects so offsets remain stable.
+  const folders: string[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await store.list("", {limit:100, offset, sortBy:{column:"name",order:"asc"}});
+    if (page.error || !page.data) throw Error("guard_directory_failed");
+    for (const dir of page.data) if (/^[a-f0-9]{64}$/.test(dir.name)) folders.push(dir.name);
+    if (page.data.length < 100) break;
+  }
+  for (const folder of folders) {
+    const page = await store.list(folder,{limit:1000,sortBy:{column:"created_at",order:"asc"}});
+    if (page.error || !page.data) throw Error("guard_list_failed");
+    const names = expiredObjects(page.data.map(f=>({name:f.name,created_at:f.created_at ?? ""})),now);
+    if (!names.length) continue;
+    const result = await store.remove(names.map(name=>folder+"/"+name));
+    if (result.error) throw Error("guard_cleanup_failed");
+    removed += names.length;
+  }
+  return removed;
 }

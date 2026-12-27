@@ -1,4 +1,4 @@
-import { addDays, toDateKey } from "./date-format";
+import { addDays, toDateKey, localDay } from "./date-format";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantFollowUpReason, PlantFollowUpResult, PlantFollowUpTaskType, PlantMilestone } from "../types/plant";
 
 export const FOLLOW_UP_REMINDER_TYPE = "follow_up_task";
@@ -29,12 +29,12 @@ export function followUpIntervalDays(reason: PlantFollowUpReason, result?: Plant
 }
 
 export function dueAtForFollowUp(reason: PlantFollowUpReason, fromDate: string | Date = new Date()) {
-  const base = typeof fromDate === "string" ? new Date(`${fromDate.slice(0, 10)}T12:00:00`) : fromDate;
+  const base = typeof fromDate === "string" ? new Date(`${localDay(fromDate)}T12:00:00`) : fromDate;
   return toDateKey(addDays(base, followUpIntervalDays(reason)));
 }
 
 export function nextFollowUpDate(reason: PlantFollowUpReason, result: PlantFollowUpResult, fromDate: string | Date = new Date()) {
-  const base = typeof fromDate === "string" ? new Date(`${fromDate.slice(0, 10)}T12:00:00`) : fromDate;
+  const base = typeof fromDate === "string" ? new Date(`${localDay(fromDate)}T12:00:00`) : fromDate;
   return toDateKey(addDays(base, followUpIntervalDays(reason, result)));
 }
 
@@ -128,7 +128,7 @@ export function hasActiveRecoveryFollowUp(followUps: PlantFollowUp[]) {
 
 export function hasRecentRecoveryMilestone(milestones: PlantMilestone[], now = new Date()) {
   const cutoff = toDateKey(addDays(now, -21));
-  return milestones.some((m) => reasonForMilestone(m.type) !== null && (m.eventDate ?? m.createdAt).slice(0, 10) >= cutoff);
+  return milestones.some((m) => reasonForMilestone(m.type) !== null && localDay((m.eventDate ?? m.createdAt)) >= cutoff);
 }
 
 export function canFinishRecovery(rawAnalysis: unknown, followUps: PlantFollowUp[], milestones: PlantMilestone[], now = new Date()) {
@@ -168,7 +168,7 @@ export function effectivePhotoFollowUps(plant: Plant, stored: PlantFollowUp[], a
   for (const event of events) {
     const raw = event.analysis?.rawResult;
     const date = event.date;
-    const base = new Date(`${date.slice(0, 10)}T12:00:00`);
+    const base = new Date(`${localDay(date)}T12:00:00`);
     const make = (reason: PlantFollowUpReason, dueAt: string): PlantFollowUp => ({
       id: `derived-photo:${event.id}`, plantId: plant.id, reason, taskType: "add_photo",
       dueAt, status: "scheduled", completedPhotoIds: [], createdAt: date
@@ -176,9 +176,9 @@ export function effectivePhotoFollowUps(plant: Plant, stored: PlantFollowUp[], a
     if (raw?.analysisMode === "plant_checkin") {
       const result = classifyPlantCheckinResult(raw);
       const reason = active?.reason ?? event.reason ?? "stable";
-      const nextReason = nextReasonAfterPhotoCheck(reason, raw, completed, milestones.filter((m) => (m.eventDate ?? m.createdAt).slice(0, 10) <= date.slice(0, 10)), base);
+      const nextReason = nextReasonAfterPhotoCheck(reason, raw, completed, milestones.filter((m) => localDay((m.eventDate ?? m.createdAt)) <= localDay(date)), base);
       completed.unshift({
-        ...(active ?? make(reason, date.slice(0, 10))),
+        ...(active ?? make(reason, localDay(date))),
         status: "completed", result, updatedAt: date,
         summary: raw.photoComparison?.message, comparison: raw.photoComparison
       });
