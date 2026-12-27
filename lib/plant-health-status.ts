@@ -2,6 +2,8 @@ import type { TranslationKey } from "@/i18n/dictionaries";
 import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantMilestone } from "@/types/plant";
 
+import { hasActiveRecoveryFollowUp, hasRecentRecoveryMilestone } from "./plant-follow-ups";
+
 export type PlantHealthStatus = "healthy" | "adapting" | "watch" | "needs_attention" | "action_needed";
 
 export type DerivedPlantHealthStatus = {
@@ -30,14 +32,6 @@ function daysSince(dateKey?: string | null) {
 
 function recentMilestone(milestones: PlantMilestone[], types: PlantMilestone["type"][], maxDays: number) {
   return milestones.some((milestone) => types.includes(milestone.type) && milestone.eventDate && (daysSince(milestone.eventDate) ?? Number.POSITIVE_INFINITY) <= maxDays);
-}
-
-function hasRecoveryMilestone(milestones: PlantMilestone[]) {
-  return milestones.some((milestone) => milestone.type === "pruned" || milestone.type === "treatment_started" || milestone.type === "damaged" || milestone.type === "repotted");
-}
-
-function hasActiveRecoveryFollowUp(followUps: PlantFollowUp[]) {
-  return followUps.some((followUp) => followUp.status === "scheduled" || followUp.status === "due");
 }
 
 function rawPlantStatus(analysis?: PlantAnalysisRecord): PlantHealthStatus | null {
@@ -147,14 +141,14 @@ export function alignPlantHealthStatusWithUrgency(status: PlantHealthStatus, ana
   }
 
   if (status === "needs_attention" && (!concreteAction || urgency === "none" || urgency === "observe")) {
-    return passiveOnly || urgency === "observe" ? "watch" : "healthy";
+    return passiveOnly || urgency === "observe" ? "watch" : "needs_attention";
   }
 
-  if (status === "healthy" && urgency === "today" && concreteAction) {
+  if (status === "healthy" && analysis?.nextAction !== "check_soil" && analysis?.nextAction !== "take_photo" && analysis?.nextAction !== "water" && urgency === "today" && concreteAction) {
     return "action_needed";
   }
 
-  if (status === "healthy" && urgency === "soon" && concreteAction) {
+  if (status === "healthy" && analysis?.nextAction !== "check_soil" && analysis?.nextAction !== "take_photo" && analysis?.nextAction !== "water" && urgency === "soon" && concreteAction) {
     return "needs_attention";
   }
 
@@ -235,17 +229,13 @@ export function derivePlantHealthStatus(input: {
   const { plant, analysis, careActionState, milestones = [], followUps = [] } = input;
   const aiStatus = rawPlantStatus(analysis);
   const recoveryContext =
-    plant.status === "needs_attention" ||
-    plant.status === "check_soon" ||
-    hasActiveRecoveryFollowUp(followUps) ||
-    hasRecoveryMilestone(milestones);
-  const recentRecoveryCare = recentMilestone(milestones, ["repotted", "pruned", "treatment_started", "damaged"], 30);
+    hasActiveRecoveryFollowUp(followUps) || hasRecentRecoveryMilestone(milestones);
 
   if (careActionState?.isActionable && careActionState.status === "due") {
     if (careActionState.actionType === "water") {
       return healthMeta("action_needed", "due_watering");
     }
-    return healthMeta("needs_attention", `due_${careActionState.actionType}`);
+    // A routine soil/photo check is a task, not a diagnosis.
   }
 
   if (careActionState?.status === "blocked" && careActionState.reason === "care_context_loading") {
@@ -258,21 +248,22 @@ export function derivePlantHealthStatus(input: {
   }
 
   if (aiStatus === "healthy" && recoveryContext) {
-    if (recentRecoveryCare || hasActiveRecoveryFollowUp(followUps)) {
-      return healthMeta("adapting", "healthy_checkin_during_recovery");
-    }
-    return healthMeta("watch", "healthy_checkin_after_recovery_context");
+    return healthMeta("adapting", "healthy_checkin_during_recovery");
   }
 
+  if (aiStatus === "healthy" && plant.status === "needs_attention") return healthMeta("needs_attention", "persisted_concern");
+  if (aiStatus === "healthy" && analysis?.rawResult?.analysisMode === "plant_checkin" && plant.status === "check_soon") return healthMeta("watch", "recovery_not_confirmed_complete");
   if (aiStatus) {
-    return healthMeta(alignPlantHealthStatusWithUrgency(aiStatus, analysis), "analysis_plant_status");
+    const aligned = alignPlantHealthStatusWithUrgency(aiStatus, analysis);
+    if (aligned === "action_needed" && analysis?.nextAction === "water" && careActionState?.actionType !== "water") return healthMeta("needs_attention", "watering_advice_requires_confirmation");
+    return healthMeta(aligned, "analysis_plant_status");
   }
 
   if (analysis?.condition === "needs_attention") {
-    return healthMeta(meaningfulConcern(analysis) ? "action_needed" : "needs_attention", "legacy_needs_attention");
+    return healthMeta("needs_attention", "legacy_needs_attention");
   }
 
-  if (recentMilestone(milestones, ["repotted", "moved_home"], 21) || recentMilestone(milestones, ["watered"], 2)) {
+  if (recoveryContext || recentMilestone(milestones, ["moved_home"], 21)) {
     return healthMeta("adapting", "recent_care_change");
   }
 
@@ -284,5 +275,8 @@ export function derivePlantHealthStatus(input: {
     return healthMeta("watch", "legacy_check_soon_with_concern");
   }
 
-  return healthMeta("healthy", "default_healthy");
+  if (plant.status === "needs_attention") return healthMeta("needs_attention", "persisted_concern");
+  if (plant.status !== "healthy" && analysis?.condition !== "healthy") return healthMeta("watch", "status_not_confirmed");
+  return healthMeta("healthy", "confirmed_healthy");
 }
+

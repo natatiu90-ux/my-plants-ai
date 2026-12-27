@@ -563,8 +563,8 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     [hypothesisResolutions, plant, secondaryDataReady]
   );
   const derivedHealthStatus = useMemo(
-    () => (plant ? derivePlantHealthStatus({ plant, analysis: displayAnalysis, milestones, followUps: allFollowUps, careActionState }) : null),
-    [allFollowUps, careActionState, displayAnalysis, milestones, plant]
+    () => (plant ? derivePlantHealthStatus({ plant, analysis, milestones, followUps: allFollowUps, careActionState }) : null),
+    [allFollowUps, careActionState, analysis, milestones, plant]
   );
   const recommendationContextSnapshot = plant
     ? buildRecommendationContextSnapshot({
@@ -795,6 +795,9 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       await waterPlant(plant.id);
       setSheet(null);
       setToast(t("toast.wateringSaved"));
+    } catch (error) {
+      setToast(t("checkSoil.saveFailed"));
+      throw error;
     } finally {
       setIsCompletingAction(false);
     }
@@ -805,9 +808,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       return;
     }
 
-    if (primaryCareAction === "water") {
-      void completeWatering();
-    } else if (primaryCareAction === "check_soil") {
+    if (primaryCareAction === "water" || primaryCareAction === "check_soil") {
       setSheet("check_soil");
     } else if (primaryCareAction === "take_photo") {
       setSheet("add_photo");
@@ -1425,7 +1426,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           logNavigationEvent("detail", plant.id, fullCoverUrl ? "cover_full_image_ready" : "cover_thumbnail_ready");
         }}
       />
-      <PlantStatusSection plant={plant} careActionState={careActionState} analysis={displayAnalysis} milestones={milestones} followUps={allFollowUps} hasActiveQuestion={Boolean(conversationalState.question)} />
+      <PlantStatusSection plant={plant} careActionState={careActionState} analysis={displayAnalysis} healthAnalysis={analysis} milestones={milestones} followUps={allFollowUps} hasActiveQuestion={Boolean(conversationalState.question)} />
       {baselineQuestion ? (
         <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
           <p className="text-xs font-bold uppercase text-[#a09a90]">{baselineQuestion === "watering" ? t("baseline.welcome") : t("baseline.thanks")}</p>
@@ -1586,7 +1587,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       {sheet === "check_soil" ? (
         <CheckSoilSheet
           onClose={() => setSheet(null)}
-          onWatered={() => void completeWatering()}
+          onWatered={completeWatering}
           isSaving={isCompletingAction}
           plant={plant}
           milestones={milestones}
@@ -1608,7 +1609,6 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
                 result,
                 durationMs: Date.now() - startedAt
               });
-              setSheet(null);
               setToast(t("checkSoil.saved"));
             } catch (error) {
               console.warn("care_action_save_failed", {
@@ -1662,3 +1662,4 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     </main>
   );
 }
+

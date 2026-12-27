@@ -15,15 +15,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { hasUnfinishedAddPlantDraft } from "@/lib/add-plant-draft";
 import { buildLegacyRoomImportGroups, noHomeSelectionId, plantsForHomeScope, resolveSelectedHomeId, shouldOfferExistingHomeImport } from "@/lib/home-room-context";
 import { deriveCareActionState, isDueCareActionState, type DerivedCareActionState } from "@/lib/plant-action-eligibility";
+import { derivePlantHealthStatus } from "@/lib/plant-health-status";
+import { followUpIsDue } from "@/lib/plant-follow-ups";
 import type { HomeContext, Plant } from "@/types/plant";
 
 const homeSetupDismissedKey = "my_plants_home_setup_dismissed_until";
 const selectedHomeStoragePrefix = "my_plants_selected_home_";
-
-function sortPlantsByPriority(plants: Plant[]) {
-  const priority = { needs_attention: 0, check_soon: 1, unknown: 2, healthy: 3 };
-  return [...plants].sort((a, b) => priority[a.status] - priority[b.status]);
-}
 
 function HomeSkeleton() {
   const { t } = useI18n();
@@ -134,7 +131,7 @@ export function HomeScreen() {
   const [homeImportMessage, setHomeImportMessage] = useState<string | null>(null);
   const [isHomeSetupDismissed, setIsHomeSetupDismissed] = useState(false);
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
-  const { getPlantHypothesisResolutions, homes, plants: storedPlants, retry, rooms, secondaryDataReady, status, userId } = usePlantStore();
+  const { getPlantHypothesisResolutions, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, homes, plants: storedPlants, retry, rooms, secondaryDataReady, status, userId } = usePlantStore();
   const unassignedPlants = useMemo(() => storedPlants.filter((plant) => !plant.homeId), [storedPlants]);
   const singleHomePlantCount = homes.length === 1 ? storedPlants.filter((plant) => plant.homeId === homes[0].id).length : 0;
   const shouldPreferUnassignedScope = homes.length === 1 && singleHomePlantCount === 0 && unassignedPlants.length > 0;
@@ -161,7 +158,6 @@ export function HomeScreen() {
   const scopedPlants = useMemo(() => {
     return plantsForHomeScope(storedPlants, selectedScope);
   }, [selectedScope, storedPlants]);
-  const plants = useMemo(() => sortPlantsByPriority(scopedPlants), [scopedPlants]);
   const careActionByPlantId = useMemo(() => {
     const states = new Map<string, DerivedCareActionState>();
     scopedPlants.forEach((plant) => {
@@ -174,15 +170,21 @@ export function HomeScreen() {
     });
     return states;
   }, [getPlantHypothesisResolutions, scopedPlants, secondaryDataReady]);
+  const healthByPlantId = useMemo(() => new Map(scopedPlants.map((plant) => [plant.id, derivePlantHealthStatus({ plant, analysis: getPlantAnalysis(plant.id), milestones: getPlantMilestones(plant.id), followUps: getAllPlantFollowUps(plant.id), careActionState: careActionByPlantId.get(plant.id) }).status])), [scopedPlants, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, careActionByPlantId]);
+  const plants = useMemo(() => {
+    const priority = { action_needed: 0, needs_attention: 1, adapting: 2, watch: 3, healthy: 4 };
+    return [...scopedPlants].sort((a, b) => priority[healthByPlantId.get(a.id) ?? "watch"] - priority[healthByPlantId.get(b.id) ?? "watch"]);
+  }, [scopedPlants, healthByPlantId]);
   const duePlantIds = useMemo(
     () =>
       scopedPlants
         .filter((plant) => {
           const careAction = careActionByPlantId.get(plant.id);
-          return careAction ? isDueCareActionState(careAction) : false;
+          const health = healthByPlantId.get(plant.id);
+          return !!(careAction && isDueCareActionState(careAction)) || health === "needs_attention" || health === "action_needed" || getAllPlantFollowUps(plant.id).some((f) => followUpIsDue(f));
         })
         .map((plant) => plant.id),
-    [careActionByPlantId, scopedPlants]
+    [careActionByPlantId, scopedPlants, healthByPlantId, getAllPlantFollowUps]
   );
   const attentionCount = duePlantIds.length;
   const isReady = status === "ready";
@@ -293,3 +295,4 @@ export function HomeScreen() {
 function isReadyHomeImportCandidate(input: { homes: HomeContext[]; plants: Plant[]; homeId: string | undefined }) {
   return shouldOfferExistingHomeImport(input);
 }
+

@@ -13,7 +13,7 @@ export function addDays(date: Date, days: number) {
 }
 
 export function toDateKey(date: Date) {
-  return date.toISOString().slice(0, 10);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 export function formatRelativeDate(dateKey: string | null | undefined, locale: Locale, fallback: string) {
@@ -48,3 +48,4 @@ export function formatLongDate(dateKey: string, locale: Locale) {
     year: "numeric"
   }).format(new Date(`${dateKey}T12:00:00`));
 }
+

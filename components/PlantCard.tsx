@@ -6,7 +6,7 @@ import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
 import { derivePlantHealthStatus, type PlantHealthStatus } from "@/lib/plant-health-status";
 import { plantCommonName, plantDisplayName } from "@/lib/plant-display";
 import { logNavigationEvent, startNavigationLog } from "@/lib/navigation-performance";
-import type { Plant, PlantAnalysisRecord, PlantMilestone } from "@/types/plant";
+import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantMilestone } from "@/types/plant";
 import { PhotoImage } from "./PhotoImage";
 import { StatusBadge } from "./StatusBadge";
 
@@ -43,16 +43,18 @@ export function PlantCard({
   careAction,
   analysis,
   milestones,
+  followUps = [],
   coverPhotoUrl
 }: {
   plant: Plant;
   careAction: DerivedCareActionState;
   analysis?: PlantAnalysisRecord;
   milestones: PlantMilestone[];
+  followUps?: PlantFollowUp[];
   coverPhotoUrl: string;
 }) {
   const { locale, t } = useI18n();
-  const healthStatus = derivePlantHealthStatus({ plant, analysis, milestones, careActionState: careAction });
+  const healthStatus = derivePlantHealthStatus({ plant, analysis, milestones, followUps, careActionState: careAction });
   const styles = cardStyles[healthStatus.status];
   const displayName = plantDisplayName(plant, t("plants.unknownName"));
   const commonName = plantCommonName(plant);
@@ -101,3 +103,4 @@ export function PlantCard({
     </Link>
   );
 }
+

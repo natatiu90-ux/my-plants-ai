@@ -403,7 +403,6 @@ export class PlantRepository {
     const { error } = await this.supabase
       .from("plants")
       .update({
-        status: "healthy",
         next_action: "none",
         last_watered_at: new Date().toISOString(),
         next_check_at: `${nextCheckAt}T12:00:00.000Z`,
@@ -420,7 +419,7 @@ export class PlantRepository {
   async updateRecommendationState(
     plantId: string,
     input: {
-      status: Plant["status"];
+      status?: Plant["status"];
       nextAction: Plant["nextAction"];
       nextCheckAt?: string | null;
       lastWateredAt?: string | null;
@@ -433,7 +432,7 @@ export class PlantRepository {
     }
   ) {
     const update: {
-      status: Plant["status"];
+      status?: Plant["status"];
       next_action: Plant["nextAction"] | "none";
       next_check_at: string | null;
       last_watered_at?: string;
@@ -444,7 +443,7 @@ export class PlantRepository {
       last_notification_sent_at?: string | null;
       notification_due_cycle_key?: string | null;
     } = {
-      status: input.status,
+      ...(input.status !== undefined ? { status: input.status } : {}),
       next_action: normalizeAction(input.nextAction),
       next_check_at: input.nextCheckAt ? `${input.nextCheckAt}T12:00:00.000Z` : null
     };
@@ -1669,3 +1668,4 @@ export async function createRepositories(supabase: SupabaseClient, user: User) {
     hypothesisResolutions: new HypothesisResolutionRepository(supabase, user)
   };
 }
+

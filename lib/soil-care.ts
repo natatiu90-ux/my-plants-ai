@@ -49,6 +49,7 @@ export function soilCareProfileForPlant(plant: Plant): SoilCareProfile {
       "cactus",
       "кактус",
       "succulent",
+      "haworthia", "haworthiopsis", "хаворти", "mammillaria", "маммилляр", "crassula", "толстян", "echeveria", "aloe", "echinopsis", "parodia", "ferocactus", "cereus",
       "суккулент",
       "portulacaria",
       "портулакар",
@@ -95,6 +96,9 @@ export function deriveNextPlantAction(input: {
 
   if (input.soilResult === "dry") {
     const wateredVeryRecently = lastWateredDaysAgo != null && lastWateredDaysAgo <= 2;
+    if (drainageConcern || (recentRepotting && profile === "drought_tolerant")) {
+      return { status: input.plant.status, nextAction: null, checkInDays: adjustCheckDays(2), replacementRecommendationId: "next_check_scheduled" };
+    }
     if (profile === "drought_tolerant") {
       if (!wateredVeryRecently && !recentRepotting && !drainageConcern) {
         return {
@@ -199,8 +203,8 @@ function localizedMessage(
       };
     }
     return {
-      ru: `Для ${ruName} сухая почва сейчас не выглядит проблемой.${ruNext}`,
-      en: `For ${enName}, dry soil is not a problem right now.${enNext}`
+      ru: `Пока не поливай автоматически: сначала проверь влажность глубже и дренаж.${ruNext}`,
+      en: `Do not water automatically yet: first check moisture deeper in the pot and drainage.${enNext}`
     };
   }
 
@@ -230,6 +234,7 @@ function localizedMessage(
     };
   }
 
+  if (profile === "drought_tolerant") return { ru: `Проверь грунт глубже деревянной палочкой: для этого растения важно просыхание всего кома.${ruNext}`, en: `Check deeper with a wooden stick: the root ball should dry out.${enNext}` };
   return {
     ru: `Проверь верхние 3–4 см почвы пальцем и ориентируйся на ощущения.${ruNext}`,
     en: `Check the top 3–4 cm of soil with your finger and use that as your guide.${enNext}`
@@ -250,7 +255,7 @@ export function calculateSoilCheckCareResolution(
 
   return {
     profile,
-    status: next.status,
+    status: plant.status,
     nextAction: next.nextAction,
     nextCheckAt: dateInDays(next.checkInDays),
     checkInDays: next.checkInDays,
@@ -269,3 +274,4 @@ export function nextSoilCheckAfterWatering(input: {
   const baseDays = profile === "drought_tolerant" ? 5 : profile === "moisture_loving" ? 2 : 4;
   return adjustSoilCheckDaysForWeather(baseDays, { weather: input.weather, plant: input.plant, room: input.room }) ?? baseDays;
 }
+

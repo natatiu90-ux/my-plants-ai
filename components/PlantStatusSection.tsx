@@ -6,7 +6,6 @@ import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
 import { derivePlantHealthStatus } from "@/lib/plant-health-status";
 import { plantCommonName } from "@/lib/plant-display";
 import { speciesDetailLabel, userProvidedSpeciesFromPlant } from "@/lib/plant-detail-recovery-presentation";
-import { shouldSuppressHealthyCheckinStatus } from "@/lib/plant-status-transition";
 import { speciesLearningStateFromAnalysis } from "@/lib/species-learning";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantMilestone } from "@/types/plant";
 
@@ -14,6 +13,7 @@ export function PlantStatusSection({
   plant,
   careActionState,
   analysis,
+  healthAnalysis,
   milestones,
   followUps = [],
   hasActiveQuestion = false
@@ -21,6 +21,7 @@ export function PlantStatusSection({
   plant: Plant;
   careActionState: DerivedCareActionState | null;
   analysis?: PlantAnalysisRecord;
+  healthAnalysis?: PlantAnalysisRecord;
   milestones: PlantMilestone[];
   followUps?: PlantFollowUp[];
   hasActiveQuestion?: boolean;
@@ -30,12 +31,8 @@ export function PlantStatusSection({
   const userProvidedSpecies = userProvidedSpeciesFromPlant(plant, analysis);
   const speciesLabel = speciesDetailLabel({ fallbackName: plantCommonName(plant), speciesLearningState, userProvidedSpecies });
   const commonName = speciesLabel.labelKey ? t(speciesLabel.labelKey) : speciesLabel.labelText ?? "";
-  const healthAnalysis =
-    analysis && shouldSuppressHealthyCheckinStatus({ plant, analysis, milestones, followUps })
-      ? { ...analysis, rawResult: { ...analysis.rawResult, plantStatus: "watch" as const } }
-      : analysis;
-  const healthStatus = derivePlantHealthStatus({ plant, analysis: healthAnalysis, milestones, followUps, careActionState });
-  const message = hasActiveQuestion ? t("plantAnalysis.needsOneFact") : t(healthStatus.messageKey);
+  const healthStatus = derivePlantHealthStatus({ plant, analysis: healthAnalysis ?? analysis, milestones, followUps, careActionState });
+  const message = hasActiveQuestion ? t("plantAnalysis.needsOneFact") : careActionState?.isActionable ? t(careActionState.detailMessageKey, careActionState.detailMessageParams) : t(healthStatus.messageKey);
 
   return (
     <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-5 shadow-soft">
@@ -44,7 +41,8 @@ export function PlantStatusSection({
       <div className="mt-3">
         <StatusBadge label={t(healthStatus.labelKey)} status={healthStatus.status} />
       </div>
-      <p className="mt-4 text-[15px] font-medium leading-6 text-[#4a4a54] [overflow-wrap:anywhere]">{plant.notes || message}</p>
+      <p className="mt-4 text-[15px] font-medium leading-6 text-[#4a4a54] [overflow-wrap:anywhere]">{message}</p>
     </section>
   );
 }
+

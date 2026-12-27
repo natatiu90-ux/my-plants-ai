@@ -41,6 +41,7 @@ export function nextFollowUpDate(reason: PlantFollowUpReason, result: PlantFollo
 export function reasonForMilestone(type: PlantMilestone["type"]): PlantFollowUpReason | null {
   if (type === "repotted") return "after_repotting";
   if (type === "pruned") return "after_pruning";
+  if (type === "damaged" || type === "treatment_started") return "recovery_monitoring";
   return null;
 }
 
@@ -53,7 +54,7 @@ export function reasonForAnalysis(plant: Plant, rawResult: unknown): PlantFollow
       : undefined;
   const confidence = typeof speciesIdentification?.confidence === "number" ? speciesIdentification.confidence : typeof raw.confidence === "number" ? raw.confidence : null;
 
-  if (plantStatus === "needs_attention" || plantStatus === "action_needed" || plant.status === "needs_attention") {
+  if (plantStatus === "needs_attention" || plantStatus === "action_needed" || (!plantStatus && plant.status === "needs_attention")) {
     return "recovery_monitoring";
   }
 
@@ -61,7 +62,7 @@ export function reasonForAnalysis(plant: Plant, rawResult: unknown): PlantFollow
     return "species_uncertain";
   }
 
-  if (plantStatus === "healthy" || plant.status === "healthy") {
+  if (plantStatus === "healthy" || (!plantStatus && plant.status === "healthy")) {
     return "stable";
   }
 
@@ -97,11 +98,10 @@ export function classifyPlantCheckinResult(rawAnalysis: unknown): PlantFollowUpR
   const worsened = Array.isArray(comparison.observationsWorsened) ? comparison.observationsWorsened.length : 0;
   const improved = Array.isArray(comparison.observationsImproved) ? comparison.observationsImproved.length : 0;
   const reliable = comparison.reliableComparison === true;
-  const condition = typeof raw.condition === "string" ? raw.condition : undefined;
-
   if (!reliable) return "unclear";
-  if (worsened > 0 || condition === "needs_attention") return "worse";
-  if (improved > 0 || condition === "healthy") return "improved";
+  if (worsened > 0 || raw.checkinResult === "worse") return "worse";
+  if (raw.checkinResult === "unclear") return "unclear";
+  if (improved > 0 || raw.checkinResult === "improved") return "improved";
   return "stable";
 }
 
@@ -114,4 +114,35 @@ export function followUpResultLabelKey(result?: PlantFollowUpResult | null) {
 
 export function progressReviewMode() {
   return "plant_checkin";
+}
+
+
+export function isRecoveryFollowUpReason(reason: PlantFollowUpReason) {
+  return reason === "after_repotting" || reason === "after_pruning" || reason === "recovery_monitoring";
+}
+
+export function hasActiveRecoveryFollowUp(followUps: PlantFollowUp[]) {
+  return followUps.some((f) => isRecoveryFollowUpReason(f.reason) && (f.status === "scheduled" || f.status === "due"));
+}
+
+export function hasRecentRecoveryMilestone(milestones: PlantMilestone[], now = new Date()) {
+  const cutoff = toDateKey(addDays(now, -21));
+  return milestones.some((m) => reasonForMilestone(m.type) !== null && (m.eventDate ?? m.createdAt).slice(0, 10) >= cutoff);
+}
+
+export function canFinishRecovery(rawAnalysis: unknown, followUps: PlantFollowUp[], milestones: PlantMilestone[], now = new Date()) {
+  const raw = rawAnalysis && typeof rawAnalysis === "object" ? rawAnalysis as Record<string, unknown> : {};
+  const result = classifyPlantCheckinResult(raw);
+  if (raw.plantStatus !== "healthy" || (raw.condition && raw.condition !== "healthy") ||
+      raw.urgency === "today" || raw.urgency === "soon" || (result !== "stable" && result !== "improved") ||
+      hasRecentRecoveryMilestone(milestones, now)) return false;
+  const previous = followUps.filter((f) => isRecoveryFollowUpReason(f.reason) && f.status === "completed")
+    .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))[0];
+  return previous?.result === "stable" || previous?.result === "improved";
+}
+
+export function nextReasonAfterPhotoCheck(reason: PlantFollowUpReason, raw: unknown, followUps: PlantFollowUp[], milestones: PlantMilestone[]): PlantFollowUpReason {
+  if (classifyPlantCheckinResult(raw) === "worse") return "recovery_monitoring";
+  if (isRecoveryFollowUpReason(reason) && canFinishRecovery(raw, followUps, milestones)) return "stable";
+  return reason;
 }

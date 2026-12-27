@@ -12,7 +12,7 @@ export function PlantList({
   plants: Plant[];
   careActionByPlantId: Map<string, DerivedCareActionState>;
 }) {
-  const { getCoverPhoto, getPlantAnalysis, getPlantMilestones } = usePlantStore();
+  const { getCoverPhoto, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps } = usePlantStore();
 
   return (
     <section className="flex flex-col gap-4 px-5 pt-6">
@@ -32,6 +32,7 @@ export function PlantList({
             careAction={careAction}
             analysis={analysis}
             milestones={milestones}
+            followUps={getAllPlantFollowUps(plant.id)}
             coverPhotoUrl={coverPhoto?.thumbnailUrl ?? coverPhoto?.url ?? "/plants/martha.png"}
           />
         );
@@ -39,3 +40,4 @@ export function PlantList({
     </section>
   );
 }
+

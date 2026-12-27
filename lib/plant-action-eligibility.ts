@@ -95,6 +95,11 @@ export function shouldShowSoilCheckAction(plant: Plant, hypothesisResolutions: P
 }
 
 export function eligiblePrimaryCareAction(plant: Plant, hypothesisResolutions: PlantHypothesisResolution[], today = new Date()): PlantAction {
+  if (plant.nextAction === "water") {
+    const checkedToday = plant.lastSoilCheckedAt?.slice(0, 10) === localDateKey(today);
+    const wateredAfterCheck = !!plant.lastWateredAt && plant.lastWateredAt.slice(0, 10) >= (plant.lastSoilCheckedAt?.slice(0, 10) ?? "");
+    return checkedToday && plant.lastSoilResult === "dry" && !wateredAfterCheck ? "water" : "check_soil";
+  }
   if (plant.nextAction === "check_soil" || hasScheduledSoilCheckDue(plant, today)) {
     return shouldShowSoilCheckAction(plant, hypothesisResolutions, today) ? "check_soil" : null;
   }
@@ -108,7 +113,7 @@ export function deriveCareActionState(
   today = new Date(),
   options: { isCareDataReady?: boolean } = {}
 ): DerivedCareActionState {
-  if (plant.nextAction === "check_soil" && options.isCareDataReady === false) {
+  if ((plant.nextAction === "check_soil" || plant.nextAction === "water" || hasScheduledSoilCheckDue(plant, today)) && options.isCareDataReady === false) {
     return {
       actionType: "check_soil",
       status: "blocked",
@@ -227,3 +232,4 @@ export function isDueCareActionState(careAction: DerivedCareActionState) {
 
   return careAction.isActionable && careAction.status === "due" && careAction.actionType !== "none";
 }
+

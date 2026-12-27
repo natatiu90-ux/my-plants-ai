@@ -1,3 +1,4 @@
+import { hasActiveRecoveryFollowUp, hasRecentRecoveryMilestone } from "./plant-follow-ups";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantHypothesisResolution, PlantMilestone } from "@/types/plant";
 
 type AnalysisMode = "initial" | "plant_checkin" | string | null;
@@ -109,18 +110,6 @@ function isGenericPositiveCheckin(analysis?: PlantAnalysisRecord) {
   return analysisMode(analysis) === "plant_checkin" && positiveStatus && !hasMeaningfulRecommendation(analysis) && !hasConcernText(analysis);
 }
 
-function hasRecoveryMilestone(milestones: PlantMilestone[]) {
-  return milestones.some((milestone) => milestone.type === "repotted" || milestone.type === "pruned" || milestone.type === "damaged" || milestone.type === "treatment_started" || milestone.type === "follow_up_completed");
-}
-
-function hasRecoveryFollowUp(followUps: PlantFollowUp[]) {
-  return followUps.some((followUp) => followUp.reason === "after_repotting" || followUp.reason === "after_pruning" || followUp.reason === "recovery_monitoring");
-}
-
-function hasUnresolvedRecoverySignal(resolutions: PlantHypothesisResolution[]) {
-  return resolutions.some((resolution) => resolution.status === "confirmed" || resolution.status === "unknown");
-}
-
 function byNewest(a: PlantAnalysisRecord, b: PlantAnalysisRecord) {
   return b.createdAt.localeCompare(a.createdAt);
 }
@@ -134,15 +123,12 @@ export function selectPlantDetailAnalysisContext(input: {
   secondaryDataReady?: boolean;
 }): PlantDetailAnalysisContext {
   const analyses = [...input.analyses].filter((analysis) => analysis.plantId === input.plant.id).sort(byNewest);
-  const latestAnalysis = analyses.find((analysis) => !analysis.resolvedAt) ?? analyses[0];
+  const latestAnalysis = analyses[0];
   const meaningfulAnalysis = analyses.find((analysis) => !isGenericPositiveCheckin(analysis) && isRecoveryAnalysis(analysis)) ?? latestAnalysis;
   const recoveryContext =
     input.plant.status === "needs_attention" ||
-    input.plant.status === "check_soon" ||
-    hasRecoveryMilestone(input.milestones ?? []) ||
-    hasRecoveryFollowUp(input.followUps ?? []) ||
-    hasUnresolvedRecoverySignal(input.hypothesisResolutions ?? []) ||
-    analyses.some((analysis) => isRecoveryAnalysis(analysis) && !isGenericPositiveCheckin(analysis));
+    hasRecentRecoveryMilestone(input.milestones ?? []) ||
+    hasActiveRecoveryFollowUp(input.followUps ?? []);
 
   const selected =
     latestAnalysis && isGenericPositiveCheckin(latestAnalysis) && recoveryContext && meaningfulAnalysis && meaningfulAnalysis.id !== latestAnalysis.id
@@ -169,3 +155,4 @@ export function selectPlantDetailAnalysisContext(input: {
 export function plantDetailAnalysisMode(analysis?: PlantAnalysisRecord) {
   return analysisMode(analysis);
 }
+

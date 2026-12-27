@@ -26,7 +26,7 @@ export function CheckSoilSheet({
   weather
 }: {
   onClose: () => void;
-  onWatered: () => void;
+  onWatered: () => Promise<void>;
   onSoilChecked: (result: SoilCheckResult, note: string, actionSessionId: string) => Promise<void>;
   isSaving?: boolean;
   plant: Plant;
@@ -38,13 +38,15 @@ export function CheckSoilSheet({
   const { locale, t } = useI18n();
   const [choice, setChoice] = useState<SoilCheckResult | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const savedChoiceRef = useRef<SoilCheckResult | null>(null);
+  const savingRef = useRef(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const actionSessionIdRef = useRef(`soil-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => {
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !savingRef.current) {
         onClose();
       }
     };
@@ -59,21 +61,29 @@ export function CheckSoilSheet({
     return nextResolution.message[locale];
   };
 
-  const choose = async (nextChoice: SoilCheckResult) => {
-    if (isSaving || saveState !== "idle") {
-      return;
-    }
+  const choose = (nextChoice: SoilCheckResult) => {
+    if (isSaving || savingRef.current) return;
     setChoice(nextChoice);
+  };
+  const confirm = async (watered = false) => {
+    if (!choice || isSaving || savingRef.current) return;
+    savingRef.current = true;
     setSaveState("saving");
     try {
-      await onSoilChecked(nextChoice, messageForChoice(nextChoice), actionSessionIdRef.current);
+      if (savedChoiceRef.current !== choice) {
+        await onSoilChecked(choice, messageForChoice(choice), actionSessionIdRef.current);
+        savedChoiceRef.current = choice;
+      }
+      if (watered) await onWatered();
       setSaveState("saved");
-    } catch (error) {
+      onClose();
+    } catch {
       setSaveState("idle");
-      throw error;
+    } finally {
+      savingRef.current = false;
     }
   };
-  const controlsDisabled = isSaving || saveState !== "idle";
+  const controlsDisabled = isSaving || saveState === "saving";
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center bg-[#1c1c1e]/20 px-4 pb-4 backdrop-blur-[2px] sm:items-center sm:pb-0">
@@ -88,7 +98,7 @@ export function CheckSoilSheet({
             <button
               type="button"
               onClick={() => setChoice(null)}
-              disabled={controlsDisabled}
+              disabled={controlsDisabled || savedChoiceRef.current !== null}
               aria-label={t("settings.back")}
               className="flex size-11 items-center justify-center rounded-2xl bg-white text-[#7d776b] shadow-[0_1px_8px_rgba(0,0,0,0.06)] disabled:opacity-50"
             >
@@ -137,20 +147,20 @@ export function CheckSoilSheet({
               <div className="mt-4 grid gap-2">
                 <button
                   type="button"
-                  onClick={onWatered}
+                  onClick={() => void confirm(true)}
                   disabled={controlsDisabled}
                   className="min-h-12 rounded-[18px] bg-gradient-to-br from-[#92cc90] to-[#6ba369] px-4 text-sm font-extrabold text-white shadow-fab disabled:opacity-60"
                 >
                   {t("checkSoil.iWatered")}
                 </button>
-                <button type="button" onClick={onClose} disabled={controlsDisabled} className="min-h-12 rounded-[18px] px-4 text-sm font-extrabold text-[#777167] disabled:opacity-50">
+                <button type="button" onClick={() => void confirm()} disabled={controlsDisabled} className="min-h-12 rounded-[18px] px-4 text-sm font-extrabold text-[#777167] disabled:opacity-50">
                   {t("checkSoil.notNow")}
                 </button>
               </div>
             ) : (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => void confirm()}
                 disabled={controlsDisabled}
                 className="mt-4 min-h-12 w-full rounded-[18px] bg-white px-4 text-sm font-extrabold text-[#5f594f] shadow-[0_1px_8px_rgba(0,0,0,0.06)] disabled:opacity-50"
               >
@@ -161,7 +171,7 @@ export function CheckSoilSheet({
         ) : null}
 
         {choice === "slightly_damp" ? (
-          <ResultMessage message={resolution?.message[locale] ?? ""} buttonLabel={saveState === "saving" ? t("checkSoil.saving") : saveState === "saved" ? t("checkSoil.saved") : t("checkSoil.gotIt")} onClose={onClose} disabled={controlsDisabled} />
+          <ResultMessage message={resolution?.message[locale] ?? ""} buttonLabel={saveState === "saving" ? t("checkSoil.saving") : saveState === "saved" ? t("checkSoil.saved") : t("checkSoil.gotIt")} onClose={() => void confirm()} disabled={controlsDisabled} />
         ) : null}
 
         {choice === "very_wet" ? (
@@ -169,7 +179,7 @@ export function CheckSoilSheet({
             <p className="rounded-[22px] bg-[#fdeaf0] p-4 text-[15px] font-bold leading-6 text-[#9b2c3e]">{resolution?.message[locale]}</p>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => void confirm()}
               disabled={controlsDisabled}
               className="mt-4 min-h-12 w-full rounded-[18px] bg-white px-4 text-sm font-extrabold text-[#5f594f] shadow-[0_1px_8px_rgba(0,0,0,0.06)] disabled:opacity-50"
             >
@@ -179,7 +189,7 @@ export function CheckSoilSheet({
         ) : null}
 
         {choice === "not_sure" ? (
-          <ResultMessage message={resolution?.message[locale] ?? ""} buttonLabel={saveState === "saving" ? t("checkSoil.saving") : saveState === "saved" ? t("checkSoil.saved") : t("checkSoil.backToOptions")} onClose={() => setChoice(null)} disabled={controlsDisabled} />
+          <ResultMessage message={resolution?.message[locale] ?? ""} buttonLabel={saveState === "saving" ? t("checkSoil.saving") : saveState === "saved" ? t("checkSoil.saved") : t("checkSoil.gotIt")} onClose={() => void confirm()} disabled={controlsDisabled} />
         ) : null}
       </div>
     </div>
@@ -201,3 +211,4 @@ function ResultMessage({ message, buttonLabel, onClose, disabled }: { message: s
     </div>
   );
 }
+
