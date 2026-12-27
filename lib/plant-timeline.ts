@@ -254,7 +254,7 @@ function distinctEvents(events: PlantTimelineEvent[]) {
   const unique = new Map(events.map(e => [e.kind === "repotting_unknown" ? e.kind : e.id, e]));
   const matched = new Set<string>();
   const legacy: PlantTimelineEvent[] = [];
-  for (const e of unique.values()) {
+  for (const e of Array.from(unique.values())) {
     if (e.origin !== "care_events" || !["watering","soil_check"].includes(e.kind)) continue;
     const metadata = (e.payload?.careEvent as PlantCareEvent).metadata;
     if (metadata?.source === "direct_water") continue;
@@ -269,7 +269,7 @@ function distinctEvents(events: PlantTimelineEvent[]) {
   // collapse two checks or two waterings from the same source by day.
   const available = new Map<string,number>();
   const group = (e:PlantTimelineEvent) => e.kind + "/" + e.occurredAt?.slice(0,10);
-  for (const e of unique.values()) {
+  for (const e of Array.from(unique.values())) {
     if (e.origin === "plant_milestones" && !matched.has(e.id) && e.occurredAt)
       available.set(group(e), (available.get(group(e)) ?? 0)+1);
   }
