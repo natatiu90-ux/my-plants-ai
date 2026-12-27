@@ -1,3 +1,6 @@
+import { isDueCareActionState } from "./plant-action-eligibility";
+import { followUpIsDue } from "./plant-follow-ups";
+import { isNormalPigmentationObservation } from "./plant-visual-evidence";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantMilestone } from "@/types/plant";
@@ -56,7 +59,7 @@ function analysisText(analysis?: PlantAnalysisRecord) {
   return [
     localized(analysis.summary),
     ...analysis.recommendations.map((item) => [item.en, item.ru].filter(Boolean).join(" ")),
-    ...(raw?.visibleObservations ?? []).map(localized),
+    ...(raw?.visibleObservations ?? []).map(localized).filter((text) => !isNormalPigmentationObservation(text)),
     ...(raw?.careRightNow ?? []).map((item) => [localized(item.action), localized(item.reason)].join(" ")),
     localized(raw?.primaryAction),
     localized(raw?.actionTimeframe),
@@ -284,3 +287,9 @@ export function derivePlantHealthStatus(input: {
   return healthMeta("healthy", "confirmed_healthy");
 }
 
+
+
+// A health badge can remain during recovery even when nothing is due today.
+export function plantNeedsAttentionToday(care: DerivedCareActionState | undefined, health: PlantHealthStatus | undefined, followUps: PlantFollowUp[], now = new Date()) {
+  return Boolean(care && isDueCareActionState(care)) || health === "action_needed" || followUps.some((followUp) => followUpIsDue(followUp, now));
+}

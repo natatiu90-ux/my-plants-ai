@@ -1210,6 +1210,7 @@ export async function POST(request: Request) {
           "When evidence is limited, say the next useful check instead of producing empty generic text. Do not invent symptoms to make advice sound specific.",
           "Keep legacy recommendations aligned with careRightNow. Do not put aboutSpecies facts into legacy recommendations.",
           "Separate visible observations from cautious inferences and user actions needed to verify.",
+          "Codiaeum variegatum (Croton) naturally has green, yellow, orange and red leaf patterns and veins. Natural variegation and retained color patterns are normal observations, never a concern or a sign of yellowing by themselves. Report stress only with distinct evidence such as new chlorosis, wilting, spreading lesions or dry/scorched tissue. Do not copy previous misclassified normal pigmentation into concerns.",
           "Create hypothesis-driven clarification data for these canonical hypothesis types only: soil_condition, repotting, root_condition, drainage, direct_sun, pests.",
           "Healthy-looking plants should have a positive status and no pest, repotting, drainage, root, or soil question unless there is concrete visual evidence that the answer would change the recommendation.",
           "For each hypothesis, include evidence, missingEvidence, confidence, and whether a user answer can materially change the conclusion, urgency, action, or next check date.",
@@ -1398,3 +1399,4 @@ export async function POST(request: Request) {
     clearTimeout(timeout);
   }
 }
+

@@ -14,9 +14,8 @@ import { usePlantStore } from "@/data/PlantStore";
 import { useI18n } from "@/i18n/I18nProvider";
 import { hasUnfinishedAddPlantDraft } from "@/lib/add-plant-draft";
 import { buildLegacyRoomImportGroups, noHomeSelectionId, plantsForHomeScope, resolveSelectedHomeId, shouldOfferExistingHomeImport } from "@/lib/home-room-context";
-import { deriveCareActionState, isDueCareActionState, type DerivedCareActionState } from "@/lib/plant-action-eligibility";
-import { derivePlantHealthStatus } from "@/lib/plant-health-status";
-import { followUpIsDue } from "@/lib/plant-follow-ups";
+import { deriveCareActionState, type DerivedCareActionState } from "@/lib/plant-action-eligibility";
+import { derivePlantHealthStatus, plantNeedsAttentionToday } from "@/lib/plant-health-status";
 import type { HomeContext, Plant } from "@/types/plant";
 
 const homeSetupDismissedKey = "my_plants_home_setup_dismissed_until";
@@ -181,7 +180,7 @@ export function HomeScreen() {
         .filter((plant) => {
           const careAction = careActionByPlantId.get(plant.id);
           const health = healthByPlantId.get(plant.id);
-          return !!(careAction && isDueCareActionState(careAction)) || health === "needs_attention" || health === "action_needed" || getAllPlantFollowUps(plant.id).some((f) => followUpIsDue(f));
+          return plantNeedsAttentionToday(careAction, health, getAllPlantFollowUps(plant.id));
         })
         .map((plant) => plant.id),
     [careActionByPlantId, scopedPlants, healthByPlantId, getAllPlantFollowUps]
@@ -295,4 +294,5 @@ export function HomeScreen() {
 function isReadyHomeImportCandidate(input: { homes: HomeContext[]; plants: Plant[]; homeId: string | undefined }) {
   return shouldOfferExistingHomeImport(input);
 }
+
 

@@ -1,3 +1,4 @@
+import { visualConcerns } from "./plant-visual-evidence";
 import type { Locale } from "@/i18n/dictionaries";
 import type { Plant, PlantAnalysisRecord, PlantHypothesis, PlantHypothesisResolution, PlantHypothesisStatus, PlantMilestone } from "@/types/plant";
 import { isUnknownPlantName } from "./rescue-entry";
@@ -76,7 +77,8 @@ function concerns(raw: PlantAnalysisRecord["rawResult"]) {
 }
 
 function hasMeaningfulConcern(raw: PlantAnalysisRecord["rawResult"]) {
-  return concerns(raw).length > 0 || severity(raw) === "moderate" || severity(raw) === "severe";
+  const reported = concerns(raw);
+  return visualConcerns(reported).length > 0 || (!reported.length && (severity(raw) === "moderate" || severity(raw) === "severe"));
 }
 
 function speciesIsUnknown(analysis: PlantAnalysisRecord) {
@@ -171,13 +173,12 @@ function lifeSignal(observations: string[], concernsText: string, locale: Locale
   return locale === "ru" ? "Я вижу живой новый рост — это хороший знак." : "I can see living new growth — that is a good sign.";
 }
 
-function visibleConcern(observations: string[], rawConcerns: string[], locale: Locale) {
-  const text = unique([...observations, ...rawConcerns]).find((item) =>
+function visibleConcern(observations: string[], rawConcerns: string[]) {
+  const text = visualConcerns(unique([...observations, ...rawConcerns])).find((item) =>
     includesAny(item, ["dry", "fallen", "damaged", "yellow", "brown", "wilt", "сух", "опал", "повреж", "желт", "корич", "вян"])
   );
   if (text) return text;
-  if (rawConcerns.length) return rawConcerns[0];
-  return locale === "ru" ? "Видны признаки стресса, но причина пока не ясна." : "There are visible signs of stress, but the cause is not clear yet.";
+  return visualConcerns(rawConcerns)[0] ?? null;
 }
 
 function safeCaution(raw: PlantAnalysisRecord["rawResult"], locale: Locale) {
@@ -260,10 +261,11 @@ export function deriveConversationalCareState(input: {
     enabled: true,
     reason: unknownWithConcern ? "unknown_with_concern" : question ? "clarification_needed" : "known_problem",
     goodNews: lifeSignal(observations, rawConcerns.join(" "), locale),
-    concern: visibleConcern(observations, rawConcerns, locale),
+    concern: visibleConcern(observations, rawConcerns),
     caution: safeCaution(raw, locale),
     question,
     todayActions: todayActions(analysis, question, locale),
     guidedAction: guidedAction(analysis, input.milestones)
   };
 }
+

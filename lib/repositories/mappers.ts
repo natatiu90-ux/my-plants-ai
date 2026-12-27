@@ -1,3 +1,4 @@
+import { legacyRevisionMetadataKey } from "@/lib/recommendation-revision-persistence";
 import type {
   PhotoType,
   Plant,
@@ -396,21 +397,24 @@ export function mapAnalysis(row: PlantAnalysisRow): PlantAnalysisRecord {
 }
 
 export function mapRecommendationRevision(row: PlantRecommendationRevisionRow): PlantRecommendationRevision {
+  const context = isRecord(row.context_snapshot) ?? {};
+  const { [legacyRevisionMetadataKey]: metadata, ...contextSnapshot } = context;
+  const legacy = isRecord(metadata);
   return {
     id: row.id,
     plantId: row.plant_id,
     analysisId: row.analysis_id,
     recommendations: isRecommendationList(row.recommendations),
     structuredResult: isRawAnalysis(row.structured_result),
-    reasonType: isRecommendationReasonType(row.reason_type) ? row.reason_type : undefined,
+    reasonType: isRecommendationReasonType(row.reason_type) ? row.reason_type : isRecommendationReasonType(legacy?.reasonType) ? legacy.reasonType : undefined,
     reasonText: row.reason_text ?? row.reason ?? undefined,
     changedContext: isRecord(row.changed_context),
-    contextSnapshot: isRecord(row.context_snapshot),
-    promptVersion: row.prompt_version ?? undefined,
-    recommendationVersion: row.recommendation_version ?? undefined,
-    modelVersion: row.model_version ?? undefined,
-    impactLevel: isRecommendationImpactLevel(row.impact_level) ? row.impact_level : undefined,
-    changeSummary: isRecord(row.change_summary) as PlantRecommendationRevision["changeSummary"],
+    contextSnapshot,
+    promptVersion: row.prompt_version ?? (typeof legacy?.promptVersion === "string" ? legacy.promptVersion : undefined),
+    recommendationVersion: row.recommendation_version ?? (typeof legacy?.recommendationVersion === "number" ? legacy.recommendationVersion : undefined),
+    modelVersion: row.model_version ?? (typeof legacy?.modelVersion === "string" ? legacy.modelVersion : undefined),
+    impactLevel: isRecommendationImpactLevel(row.impact_level) ? row.impact_level : isRecommendationImpactLevel(legacy?.impactLevel) ? legacy.impactLevel : undefined,
+    changeSummary: (isRecord(row.change_summary) ?? isRecord(legacy?.changeSummary)) as PlantRecommendationRevision["changeSummary"],
     isCurrent: row.is_current,
     createdAt: row.created_at,
     updatedAt: row.updated_at ?? undefined
@@ -439,3 +443,4 @@ function normalizeHypothesis(hypothesis: string): PlantHypothesis {
   }
   return "soil_condition";
 }
+

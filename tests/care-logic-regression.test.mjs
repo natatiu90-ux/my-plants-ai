@@ -58,3 +58,43 @@ test('fresh dry soil uses water CTA and matching emergency status',()=>{
  const action=deriveCareActionState(p,[],today);
  assert.equal(action.labelKey,'actions.water');assert.equal(action.detailMessageKey,'careAction.waterDue');assert.equal(health(p,analysis),'action_needed');
 });
+
+const {plantNeedsAttentionToday} = await import('../lib/plant-health-status.ts');
+const {isNormalPigmentationObservation} = await import('../lib/plant-visual-evidence.ts');
+const {deriveConversationalCareState} = await import('../lib/conversational-care.ts');
+const {persistRecommendationRevision,legacyRevisionMetadataKey} = await import('../lib/recommendation-revision-persistence.ts');
+const {mapRecommendationRevision} = await import('../lib/repositories/mappers.ts');
+test('P1: planned soil check does not count as attention today even with a recovery badge',()=>{
+ const tomorrow=toDateKey(new Date(today.getTime()+86400000));
+ const care=deriveCareActionState({...plant,nextAction:'check_soil',nextCheckAt:tomorrow},[],today);
+ assert.equal(plantNeedsAttentionToday(care,'needs_attention',[{...recovery,dueAt:tomorrow}],today),false);
+ assert.equal(plantNeedsAttentionToday(care,'needs_attention',[recovery],today),true);
+ assert.equal(plantNeedsAttentionToday(care,'action_needed',[],today),true);
+ assert.equal(plantNeedsAttentionToday(deriveCareActionState({...plant,nextAction:'check_soil',nextCheckAt:date},[],today),'needs_attention',[],today),true);
+});
+test('P1: ordinary croton pattern is not a concern in either language',()=>{
+ for(const s of ['The leaves retain their green, yellow and red patterns.','Листья сохраняют зелёную, жёлтую и красную окраску.','Natural variegation']) assert.equal(isNormalPigmentationObservation(s),true);
+ for(const s of ['Yellow leaves','Variegated leaves are wilting','Пёстрая окраска, но листья желтеют','Green/yellow pattern with dry edges']) assert.equal(isNormalPigmentationObservation(s),false);
+ const a={...analysis,rawResult:{...raw,plantStatus:'needs_attention',visibleObservations:[{en:'The leaves retain their green, yellow and red patterns.'}],visualEvidenceSnapshot:{concerns:['Natural variegation'],severity:'minor'}}};
+ const input={plant,analysis:a,milestones:[],hypothesisResolutions:[],locale:'en'};
+ assert.equal(deriveConversationalCareState(input).concern,null);
+ assert.equal(deriveConversationalCareState({...input,analysis:{...a,rawResult:{...a.rawResult,visibleObservations:[...a.rawResult.visibleObservations,{en:'Dry brown edges'}]}}}).concern,'Dry brown edges');
+});
+test('P1: current revision RPC persists and handles unchanged response',async()=>{
+ for(const created of [true,false]) assert.deepEqual(await persistRecommendationRevision(async()=>({data:{revision_id:'r',created,unchanged:!created},error:null}),{}),{revisionId:'r',created,unchanged:!created});
+});
+test('P1: legacy revision RPC fallback preserves metadata on reload',async()=>{
+ const calls=[]; const args={target_plant_id:'p',source_analysis_id:'a',context_snapshot_input:{soil:'dry'},prompt_version_input:'v4',reason_type_input:'manual_refresh',recommendation_version_input:4,impact_level_input:'minor'};
+ const out=await persistRecommendationRevision(async(a)=>{calls.push(a);return calls.length===1?{data:null,error:{code:'PGRST202'}}:{data:'revision-id',error:null}},args);
+ assert.equal(out.revisionId,'revision-id');assert.equal(calls.length,2);
+ const snapshot=calls[1].context_snapshot_input;assert.equal(snapshot[legacyRevisionMetadataKey].promptVersion,'v4');
+ const mapped=mapRecommendationRevision({id:'revision-id',plant_id:'p',analysis_id:'a',recommendations:[],context_snapshot:snapshot,is_current:true,created_at:today.toISOString()});
+ assert.equal(mapped.promptVersion,'v4');assert.equal(mapped.reasonType,'manual_refresh');assert.equal(mapped.recommendationVersion,4);assert.deepEqual(mapped.contextSnapshot,{soil:'dry'});
+});
+test('P1: permission errors are not bypassed and missing RPC fails visibly',async()=>{
+ let n=0; await assert.rejects(persistRecommendationRevision(async()=>{n++;return {data:null,error:{code:'42501',message:'Permission denied'}}},{}),/42501/);assert.equal(n,1);
+ n=0;await assert.rejects(persistRecommendationRevision(async()=>{n++;return {data:null,error:{code:'PGRST202',message:'Not found'}}},{}),/PGRST202/);assert.equal(n,2);
+});
+test('P1: a concurrent current-revision conflict gets one bounded retry',async()=>{
+ let n=0;const res=await persistRecommendationRevision(async()=>++n===1?{data:null,error:{code:'23505',message:'plant_recommendation_revisions_one_current_idx'}}:{data:{revision_id:'r',created:true},error:null},{});assert.equal(n,2);assert.equal(res.revisionId,'r');
+});

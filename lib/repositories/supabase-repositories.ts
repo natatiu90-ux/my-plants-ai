@@ -1,3 +1,4 @@
+import { persistRecommendationRevision } from "@/lib/recommendation-revision-persistence";
 "use client";
 
 import type { SupabaseClient, User } from "@supabase/supabase-js";
@@ -1519,7 +1520,9 @@ export class RecommendationRevisionRepository {
     impactLevel?: RecommendationImpactLevel;
     changeSummary?: { en?: string | null; ru?: string | null };
   }): Promise<RecommendationRevisionSaveResult> {
-    const { data, error } = await this.supabase.rpc("create_plant_recommendation_revision", {
+    try {
+      return await persistRecommendationRevision(
+        (args) => this.supabase.rpc("create_plant_recommendation_revision", args), {
       target_plant_id: input.plantId,
       source_analysis_id: input.analysisId,
       recommendations_input: input.recommendations,
@@ -1534,30 +1537,10 @@ export class RecommendationRevisionRepository {
       impact_level_input: input.impactLevel ?? "none",
       change_summary_input: input.changeSummary ?? {}
     });
-
-    if (error) {
-      logSupabaseStageError("recommendation_revision_supabase_error", "save_analysis", error, {
-        plantId: input.plantId,
-        authenticatedUserIdSuffix: idSuffix(this.user.id),
-        insertedOwnerIdSuffix: idSuffix(this.user.id)
-      });
+    } catch (error) {
+      console.error("recommendation_revision_supabase_error", error instanceof Error ? error.message : String(error));
       throw error;
     }
-
-    if (!data || typeof data !== "object") {
-      throw new Error("recommendation_revision_id_missing");
-    }
-
-    const result = data as { created?: unknown; unchanged?: unknown; revision_id?: unknown };
-    if (typeof result.revision_id !== "string") {
-      throw new Error("recommendation_revision_id_missing");
-    }
-
-    return {
-      created: result.created === true,
-      unchanged: result.unchanged === true,
-      revisionId: result.revision_id
-    };
   }
 }
 
@@ -1668,4 +1651,5 @@ export async function createRepositories(supabase: SupabaseClient, user: User) {
     hypothesisResolutions: new HypothesisResolutionRepository(supabase, user)
   };
 }
+
 
