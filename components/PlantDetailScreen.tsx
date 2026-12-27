@@ -1,5 +1,7 @@
 "use client";
 
+import { retainStep } from "@/lib/analysis-retry";
+import { translated, wrongLanguage } from "@/lib/analysis-locale";
 import { requestPlantAnalysis } from "@/lib/plant-analysis-client";
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -106,7 +108,7 @@ function PlantDetailDebugPanel({ data }: { data: PlantDetailDebugData }) {
 }
 
 function localized(value: { en?: string | null; ru?: string | null } | undefined, locale: "en" | "ru") {
-  return value?.[locale] || value?.en || value?.ru || "";
+  return translated(value,locale);
 }
 
 function durationFromTrace(trace: unknown, startStage: string, endStage: string) {
@@ -141,13 +143,7 @@ function stringList(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
 }
 
-function looksLikeWrongLocale(text: string, locale: "en" | "ru") {
-  if (locale !== "ru") {
-    return false;
-  }
-
-  return /[A-Za-z]{3,}/.test(text) && !/[А-Яа-яЁё]/.test(text);
-}
+const looksLikeWrongLocale = wrongLanguage;
 
 function buildCheckinPhotoComparison(input: {
   analysis: PlantAnalysisRecord["rawResult"];
@@ -179,7 +175,7 @@ function buildCheckinPhotoComparison(input: {
       current: typeof input.analysis?.confidence === "number" ? input.analysis.confidence : null
     },
     reliableComparison: typeof source?.reliableComparison === "boolean" ? source.reliableComparison : false,
-    message: sourceMessage ?? { en: input.fallbackMessage, ru: input.fallbackMessage }
+    message: sourceMessage ?? { [input.locale]: input.fallbackMessage }
   };
 }
 
@@ -471,14 +467,14 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const historyTimeline = useMemo(
     () =>
       buildPlantTimeline({
-        plantId,
+        locale, plantId,
         milestones,
         careEvents,
         followUps: allFollowUps.filter((followUp) => !isDerivedPhotoFollowUp(followUp)),
         analyses,
         photos
       }),
-    [allFollowUps, analyses, careEvents, milestones, photos, plantId]
+    [allFollowUps, analyses, careEvents, milestones, photos, plantId, locale]
   );
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -488,6 +484,9 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const [fullCoverUrl, setFullCoverUrl] = useState<string | undefined>();
   const [baselineSaving, setBaselineSaving] = useState(false);
   const [sunlightSavingKey, setSunlightSavingKey] = useState<string | null>(null);
+  const reviewStep = useRef(retainStep<Awaited<ReturnType<Response["json"]>>>()).current;
+  const recordStep = useRef(retainStep<PlantAnalysisRecord>()).current;
+  const revisionStep = useRef(retainStep<Awaited<ReturnType<Response["json"]>>>()).current;
   const [photoAssessment, setPhotoAssessment] = useState<PhotoAssessmentState>({ status: "idle" });
   const [weatherState, setWeatherState] = useState<{ key: string; context: HomeWeatherContext | null } | null>(null);
   const weatherHome = homes.find((item) => item.id === plant?.homeId);
@@ -877,98 +876,102 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         ? (analysis.rawResult.visualEvidenceSnapshot as Record<string, unknown>)
         : {};
     try {
-      const formData = new FormData();
-      for (let index = 0; index < selectedPhotos.length; index += 1) {
-        const photo = selectedPhotos[index];
-        const blob = await PhotoStorageRepository.getPhoto(photo.storageId);
-        if (!blob) {
-          throw new Error("temporary_photo_missing");
+      const reviewKey = JSON.stringify([plant.id,savedPhotos.map(p=>p.id)]);
+      const payload = await reviewStep.run(reviewKey,async()=>{
+        const formData = new FormData();
+        for (let index = 0; index < selectedPhotos.length; index += 1) {
+          const photo = selectedPhotos[index];
+          const blob = await PhotoStorageRepository.getPhoto(photo.storageId);
+          if (!blob) {
+            throw new Error("temporary_photo_missing");
+          }
+          const file = new File([blob], `${photo.originalName.replace(/\.[^.]+$/, "") || "plant-photo"}.jpg`, { type: blob.type || "image/jpeg" });
+          freshRecommendationPhotos.push({
+            id: savedPhotos[index]?.id ?? photo.id,
+            type: savedPhotos[index]?.type ?? photo.type,
+            file,
+            source: "new_checkin"
+          });
+          formData.append("photos", file);
+          formData.append("photoTypes", photo.type);
+          formData.append("photoSources", photo.source);
+          formData.append("clientFileNames", photo.originalName);
+          formData.append("clientMimeTypes", photo.originalType);
+          formData.append("clientExtensions", photo.originalExtension ?? "");
+          formData.append("clientByteSizes", String(photo.originalSize));
+          formData.append("clientDecodeSucceeded", String(photo.decode.succeeded));
+          formData.append("clientWidths", String(photo.decode.width ?? ""));
+          formData.append("clientHeights", String(photo.decode.height ?? ""));
+          formData.append("clientExifOrientations", String(photo.orientation.exifOrientation ?? ""));
+          formData.append("clientPhysicallyRotated", String(photo.orientation.physicallyRotated));
+          formData.append("clientOrientationSources", photo.orientation.orientationSource);
+          formData.append("clientDebugIds", photo.debugId ?? photo.id);
         }
-        const file = new File([blob], `${photo.originalName.replace(/\.[^.]+$/, "") || "plant-photo"}.jpg`, { type: blob.type || "image/jpeg" });
-        freshRecommendationPhotos.push({
-          id: savedPhotos[index]?.id ?? photo.id,
-          type: savedPhotos[index]?.type ?? photo.type,
-          file,
-          source: "new_checkin"
-        });
-        formData.append("photos", file);
-        formData.append("photoTypes", photo.type);
-        formData.append("photoSources", photo.source);
-        formData.append("clientFileNames", photo.originalName);
-        formData.append("clientMimeTypes", photo.originalType);
-        formData.append("clientExtensions", photo.originalExtension ?? "");
-        formData.append("clientByteSizes", String(photo.originalSize));
-        formData.append("clientDecodeSucceeded", String(photo.decode.succeeded));
-        formData.append("clientWidths", String(photo.decode.width ?? ""));
-        formData.append("clientHeights", String(photo.decode.height ?? ""));
-        formData.append("clientExifOrientations", String(photo.orientation.exifOrientation ?? ""));
-        formData.append("clientPhysicallyRotated", String(photo.orientation.physicallyRotated));
-        formData.append("clientOrientationSources", photo.orientation.orientationSource);
-        formData.append("clientDebugIds", photo.debugId ?? photo.id);
-      }
-      const comparisonPhotos = photos
-        .filter((photo) => !savedPhotos.some((savedPhoto) => savedPhoto.id === photo.id))
-        .slice(0, Math.max(0, 5 - selectedPhotos.length));
-      for (const previousPhoto of comparisonPhotos) {
-        const previousUrl = await ensureFullPhotoUrl(previousPhoto.id);
-        if (!previousUrl) {
-          continue;
+        const comparisonPhotos = photos
+          .filter((photo) => !savedPhotos.some((savedPhoto) => savedPhoto.id === photo.id))
+          .slice(0, Math.max(0, 5 - selectedPhotos.length));
+        for (const previousPhoto of comparisonPhotos) {
+          const previousUrl = await ensureFullPhotoUrl(previousPhoto.id);
+          if (!previousUrl) {
+            continue;
+          }
+          const previousResponse = await fetch(previousUrl);
+          if (!previousResponse.ok) {
+            continue;
+          }
+          const blob = await previousResponse.blob();
+          formData.append("photos", new File([blob], `previous-${previousPhoto.id}.jpg`, { type: blob.type || "image/jpeg" }));
+          formData.append("photoTypes", previousPhoto.type);
+          formData.append("photoSources", "comparison_baseline");
+          formData.append("clientFileNames", `previous-${previousPhoto.id}.jpg`);
+          formData.append("clientMimeTypes", blob.type || "image/jpeg");
+          formData.append("clientExtensions", "jpg");
+          formData.append("clientByteSizes", String(blob.size));
+          formData.append("clientDecodeSucceeded", "");
+          formData.append("clientWidths", "");
+          formData.append("clientHeights", "");
+          formData.append("clientExifOrientations", "");
+          formData.append("clientPhysicallyRotated", "");
+          formData.append("clientOrientationSources", "stored_baseline");
+          formData.append("clientDebugIds", `comparison-${previousPhoto.id}`);
         }
-        const previousResponse = await fetch(previousUrl);
-        if (!previousResponse.ok) {
-          continue;
-        }
-        const blob = await previousResponse.blob();
-        formData.append("photos", new File([blob], `previous-${previousPhoto.id}.jpg`, { type: blob.type || "image/jpeg" }));
-        formData.append("photoTypes", previousPhoto.type);
-        formData.append("photoSources", "comparison_baseline");
-        formData.append("clientFileNames", `previous-${previousPhoto.id}.jpg`);
-        formData.append("clientMimeTypes", blob.type || "image/jpeg");
-        formData.append("clientExtensions", "jpg");
-        formData.append("clientByteSizes", String(blob.size));
-        formData.append("clientDecodeSucceeded", "");
-        formData.append("clientWidths", "");
-        formData.append("clientHeights", "");
-        formData.append("clientExifOrientations", "");
-        formData.append("clientPhysicallyRotated", "");
-        formData.append("clientOrientationSources", "stored_baseline");
-        formData.append("clientDebugIds", `comparison-${previousPhoto.id}`);
-      }
-      formData.append("locale", locale);
-      formData.append("currentCommonName", plant.speciesName ?? "");
-      formData.append("currentScientificName", plant.scientificName ?? "");
-      formData.append("currentDetectedSpecies", [plant.speciesName, plant.scientificName].filter(Boolean).join(" "));
-      formData.append("userProvidedSpecies", JSON.stringify(userProvidedSpeciesContext));
-      formData.append("currentLightCondition", plant.lightConditionKey ? t(plant.lightConditionKey) : "");
-      formData.append("environmentContext", formatEnvironmentContextForPrompt(buildPlantEnvironmentContext({ plant, homes, rooms, weather: weatherContext })));
-      formData.append("analysisMode", progressReviewMode());
-      formData.append("followUpReason", followUp?.reason ?? "new_photo_checkin");
-      formData.append("followUpDueAt", followUp?.dueAt ?? "");
-      formData.append("comparisonTargetPhotoIds", JSON.stringify(comparisonTargetPhotoIds));
-      formData.append(
-        "previousAnalysis",
-        JSON.stringify({
-          condition: analysis?.condition ?? plant.status,
-          plantStatus: analysis?.rawResult?.plantStatus ?? null,
-          summary: analysis?.summary ?? null,
-          visibleObservations: analysis?.rawResult?.visibleObservations ?? [],
-          concerns: previousVisualSnapshot.concerns ?? [],
-          careRightNow: analysis?.rawResult?.careRightNow ?? [],
-          recommendations: analysis?.recommendations ?? [],
-          createdAt: analysis?.createdAt ?? null
-        })
-      );
-      formData.append("recentCareEvents", JSON.stringify([...milestones.slice(0, 6), ...careEvents.slice(0, 6)].map((item) => ({
-        type: item.type,
-        date: "eventDate" in item ? item.eventDate : item.createdAt
-      }))));
+        formData.append("locale", locale);
+        formData.append("currentCommonName", plant.speciesName ?? "");
+        formData.append("currentScientificName", plant.scientificName ?? "");
+        formData.append("currentDetectedSpecies", [plant.speciesName, plant.scientificName].filter(Boolean).join(" "));
+        formData.append("userProvidedSpecies", JSON.stringify(userProvidedSpeciesContext));
+        formData.append("currentLightCondition", plant.lightConditionKey ? t(plant.lightConditionKey) : "");
+        formData.append("environmentContext", formatEnvironmentContextForPrompt(buildPlantEnvironmentContext({ plant, homes, rooms, weather: weatherContext })));
+        formData.append("analysisMode", progressReviewMode());
+        formData.append("followUpReason", followUp?.reason ?? "new_photo_checkin");
+        formData.append("followUpDueAt", followUp?.dueAt ?? "");
+        formData.append("comparisonTargetPhotoIds", JSON.stringify(comparisonTargetPhotoIds));
+        formData.append(
+          "previousAnalysis",
+          JSON.stringify({
+            condition: analysis?.condition ?? plant.status,
+            plantStatus: analysis?.rawResult?.plantStatus ?? null,
+            summary: analysis?.summary ?? null,
+            visibleObservations: analysis?.rawResult?.visibleObservations ?? [],
+            concerns: previousVisualSnapshot.concerns ?? [],
+            careRightNow: analysis?.rawResult?.careRightNow ?? [],
+            recommendations: analysis?.recommendations ?? [],
+            createdAt: analysis?.createdAt ?? null
+          })
+        );
+        formData.append("recentCareEvents", JSON.stringify([...milestones.slice(0, 6), ...careEvents.slice(0, 6)].map((item) => ({
+          type: item.type,
+          date: "eventDate" in item ? item.eventDate : item.createdAt
+        }))));
 
-      const response = await requestPlantAnalysis(formData);
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok || !payload.analysis) {
-        throw new Error(typeof payload?.error === "string" ? payload.error : "photo_assessment_failed");
-      }
+        const response = await requestPlantAnalysis(formData);
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !payload?.ok || !payload.analysis) {
+          throw new Error(typeof payload?.error === "string" ? payload.error : "photo_assessment_failed");
+        }
 
+        return payload;
+      });
       const previousConfidence = analysis?.rawResult && typeof analysis.rawResult === "object" && "confidence" in analysis.rawResult ? Number(analysis.rawResult.confidence) : null;
       const message =
         isFollowUpAssessment && payload.analysis.photoComparison?.message
@@ -1002,7 +1005,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           photoComparison
         };
         setPhotoAssessment({ status: "saving_checkin" });
-        const persistedAnalysis = await savePlantAnalysis(plant.id, {
+        const persistedAnalysis = await recordStep.run(reviewKey, () => savePlantAnalysis(plant.id, {
           sourcePhotoIds: savedPhotos.map((photo) => photo.id),
           detectedSpecies: payload.analysis.detectedSpecies,
           confidence: payload.analysis.confidence,
@@ -1014,7 +1017,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           rawResult: checkinRawResult,
           model: payload.model,
           analysisMode: progressReviewMode()
-        });
+        }));
         const completed = await completePhotoFollowUp(plant.id, followUp.id, savedPhotos, {
           ...checkinRawResult
         });
@@ -1085,7 +1088,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         checkinResult,
         photoComparison
       };
-      const persistedAnalysis = await savePlantAnalysis(plant.id, {
+      const persistedAnalysis = await recordStep.run(reviewKey, () => savePlantAnalysis(plant.id, {
         sourcePhotoIds: savedPhotos.map((photo) => photo.id),
         detectedSpecies: payload.analysis.detectedSpecies,
         confidence: payload.analysis.confidence,
@@ -1097,7 +1100,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         rawResult: checkinRawResult,
         model: payload.model,
         analysisMode: progressReviewMode()
-      });
+      }));
       setPhotoAssessment({ status: "evaluating_update" });
       const evaluation = evaluateRecommendationUpdate({
         checkin: persistedAnalysis,
@@ -1301,14 +1304,15 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         })
       );
 
+      const revisionKey = JSON.stringify([plant.id, sourceAnalysis.id, locale, recommendationRefreshKey, effectiveChangedContext]);
       const payload = reuseSavedCheckin
         ? { ok: true, model: sourceAnalysis.model, analysis: { ...sourceAnalysis.rawResult, summary: sourceAnalysis.summary, condition: sourceAnalysis.condition, nextAction: sourceAnalysis.nextAction ?? "none", recommendations: sourceAnalysis.recommendations } }
-        : await (async () => {
+        : await revisionStep.run(revisionKey, async () => {
             const response = await requestPlantAnalysis(formData, abortController.signal);
             const result = await response.json().catch(() => { throw new Error("recommendation_refresh_invalid_json"); });
-            if (!response.ok) throw new Error(typeof result?.error === "string" ? result.error : "recommendation_refresh_failed");
+            if (!response.ok || !result?.ok || !result.analysis) throw new Error(typeof result?.error === "string" ? result.error : "recommendation_refresh_failed");
             return result;
-          })();
+          });
       console.info("recommendation_refresh_strategy", { strategy: reuseSavedCheckin ? "local_checkin" : useSavedEvidence ? "saved_evidence" : "visual", photoCount: includedPhotoCount });
       const enrichmentLatencyMs = durationFromTrace(payload?.trace, "openai_request_started", "openai_response_received");
       if (enrichmentLatencyMs != null) {
@@ -1347,6 +1351,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         impactLevel: payload.analysis.recommendationImpact?.impactLevel,
         changeSummary: payload.analysis.recommendationImpact?.changeSummary
       });
+      revisionStep.clear(revisionKey);
       recordAddPlantPerformanceStage("recommendation_enrichment_persistence", performance.now() - persistenceStartedAt, {
         plantId: plant.id,
         analysisId: sourceAnalysis.id,
@@ -1589,7 +1594,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       {currentRecommendationRevision?.reasonText && !recommendationsAreStale && visibleRecommendationRefreshState.status === "success" && currentRecommendationRevision.impactLevel && currentRecommendationRevision.impactLevel !== "none" ? (
         <section className="mt-4 rounded-[24px] bg-[#eef5e8] p-4 shadow-soft">
           <p className="text-xs font-bold uppercase text-[#6f8c62]">{t("plantAnalysis.revisionNoteTitle")}</p>
-          <p className="mt-1 text-sm font-extrabold leading-5 text-[#355f3d]">{currentRecommendationRevision.reasonText}</p>
+          <p className="mt-1 text-sm font-extrabold leading-5 text-[#355f3d]">{wrongLanguage(currentRecommendationRevision.reasonText,locale) ? localized(currentRecommendationRevision.changeSummary, locale) || t("plantAnalysis.revisionNoteTitle") : currentRecommendationRevision.reasonText}</p>
           {currentRecommendationRevision.impactLevel ? (
             <p className="mt-3 inline-flex rounded-full bg-white/75 px-3 py-1 text-xs font-extrabold text-[#355f3d]">
               {t(impactLabelKey(currentRecommendationRevision.impactLevel) as never)}

@@ -175,8 +175,8 @@ function logAddPlantDebug(message: string, payload: Record<string, unknown>) {
   }
 }
 
-async function restoreAddPlantDraft(): Promise<RestoredDraftResult> {
-  const draft = loadAddPlantDraft();
+async function restoreAddPlantDraft(owner: string): Promise<RestoredDraftResult> {
+  const draft = loadAddPlantDraft(owner);
   if (!draft) {
     return { status: "none" };
   }
@@ -364,6 +364,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   const analysisAbortRef = useRef<AbortController | null>(null);
   const latestDraftRef = useRef<AddPlantDraft | null>(null);
   const activeAnalysisRequestIdRef = useRef<string | null>(null);
+  const submitting = useRef(false);
   const discardedDraftRef = useRef(false);
   const didApplyDefaultLocationRef = useRef(false);
   const frozenAnalysisContextRef = useRef({ homes, rooms, speciesName });
@@ -424,7 +425,8 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
     let disposed = false;
 
     async function restoreDraft() {
-      const result = await restoreAddPlantDraft();
+      if (!userId) return;
+      const result = await restoreAddPlantDraft(userId);
       if (disposed) {
         return;
       }
@@ -437,7 +439,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       if (result.status === "failed") {
         setRestoreMessage(result.message);
         setStep("pick");
-        clearAddPlantDraft();
+        if (userId) clearAddPlantDraft(userId);
         setIsDraftRestored(true);
         return;
       }
@@ -452,6 +454,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       setScientificName(draft.identifiedPlantDraft.scientificName);
       setRoomId(draft.identifiedPlantDraft.roomId);
       setRoomKey(draft.identifiedPlantDraft.roomKey);
+      setPositionInRoom(draft.identifiedPlantDraft.positionInRoom);
 
       if (draft.analysisResult) {
         const restoredAnalysis = {
@@ -461,7 +464,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
         setAnalysis(restoredAnalysis);
         setAnalysisFailed(false);
         setAnalysisFailureKind(null);
-        setStep("confirm");
+        setStep(draft.step === "details" ? "details" : draft.step === "review" ? "review" : "confirm");
       } else if (draft.step === "analysis" || draft.analysisStatus === "preparing" || draft.analysisStatus === "requesting") {
         setAnalysisFailed(true);
         setAnalysisFailureKind("technical");
@@ -489,7 +492,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!isDraftRestored || didApplyDefaultLocationRef.current || homeId || roomId || roomKey) {
@@ -539,6 +542,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       analysisResult: analysis,
       analysisError: analysisErrorCode,
       identifiedPlantDraft: {
+        positionInRoom,
         homeName,
         homeId,
         speciesName,
@@ -550,13 +554,13 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
     };
 
     latestDraftRef.current = draft;
-    saveAddPlantDraft(draft);
-  }, [analysis, analysisErrorCode, analysisFailed, analysisRequestId, draftId, homeId, homeName, isDraftRestored, roomId, roomKey, scientificName, selectedPhotos, speciesName, step]);
+    if (userId) saveAddPlantDraft(draft,userId);
+  }, [analysis, analysisErrorCode, analysisFailed, analysisRequestId, draftId, homeId, homeName, positionInRoom, userId, isDraftRestored, roomId, roomKey, scientificName, selectedPhotos, speciesName, step]);
 
   useEffect(() => {
     const persistLatestDraft = () => {
       if (latestDraftRef.current && !discardedDraftRef.current) {
-        saveAddPlantDraft(latestDraftRef.current);
+        if (userId) saveAddPlantDraft(latestDraftRef.current,userId);
       }
     };
     window.addEventListener("pagehide", persistLatestDraft);
@@ -572,7 +576,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       window.removeEventListener("resume", persistLatestDraft);
       document.removeEventListener("visibilitychange", persistLatestDraft);
     };
-  }, []);
+  }, [userId]);
 
   const generateNicknameOnce = useCallback((extraExistingNames: string[] = []) => {
     const existingNames = [...plants.map((plant) => plant.homeName ?? ""), ...extraExistingNames];
@@ -600,13 +604,13 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   const discardAddPlant = useCallback(() => {
     discardedDraftRef.current = true;
     analysisAbortRef.current?.abort();
-    clearAddPlantDraft();
+    if (userId) clearAddPlantDraft(userId);
     revokePhotoObjectUrls(selectedPhotos);
     void cleanupTemporaryPhotos(selectedPhotos);
     setSelectedPhotos([]);
     setIsCancelConfirmOpen(false);
     onClose();
-  }, [cleanupTemporaryPhotos, onClose, selectedPhotos]);
+  }, [cleanupTemporaryPhotos, onClose, selectedPhotos, userId]);
 
   const cancelAddPlant = useCallback(() => {
     if (selectedPhotos.length) {
@@ -1409,7 +1413,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   };
 
   const save = async () => {
-    if (isSaving || !selectedPhotos.length || !coverPhoto) {
+    if (submitting.current || discardedDraftRef.current || isSaving || !selectedPhotos.length || !coverPhoto) {
       return;
     }
 
@@ -1421,6 +1425,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       hasRoom: Boolean(roomKey),
       hasAnalysis: Boolean(analysis)
     });
+    submitting.current = true;
     setIsSaving(true);
     setSubmitError(null);
     setSaveDiagnostic(null);
@@ -1511,7 +1516,9 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       });
       persistenceToken = null;
       savedPlantId = plantId;
-      rememberAddPlantLocation({ homeId, roomId });
+      discardedDraftRef.current = true;
+      if (userId) clearAddPlantDraft(userId);
+      try { rememberAddPlantLocation({ homeId, roomId }); } catch { console.warn("location_preference_not_saved"); }
       logAddPlantDebug("plant_save_completed", { plantId });
       logAddPlantDebug("temporary_photo_cleanup_started", {
         plantId,
@@ -1524,8 +1531,6 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
         plantId,
         photoCount: selectedPhotos.length
       });
-      clearAddPlantDraft();
-      discardedDraftRef.current = true;
       revokePhotoObjectUrls(selectedPhotos);
       recordAddPlantPerformanceStage("time_until_detail_open", 0, { plantId });
       router.push(`/plants/${plantId}`);
@@ -1554,6 +1559,8 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       const authMessage = `${diagnosticWithRuntime.code ?? ""} ${diagnosticWithRuntime.message}`.toLowerCase();
       setSubmitError(authMessage.includes("jwt") || authMessage.includes("auth") || authMessage.includes("session") || authMessage.includes("unauthorized") ? t("auth.reauthenticate") : t("addPlant.submitFailed"));
       setIsSaving(false);
+    } finally {
+      submitting.current = false;
     }
   };
 

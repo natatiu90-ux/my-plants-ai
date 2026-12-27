@@ -1,3 +1,5 @@
+import { translated, wrongLanguage } from "./analysis-locale";
+import { photoTaskCopy } from "./plant-follow-ups";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import type { PlantAnalysisRecord, PlantCareEvent, PlantFollowUp, PlantMilestone, PlantPhoto } from "@/types/plant";
 
@@ -34,6 +36,7 @@ export type PlantTimelineEvent = {
 };
 
 type TimelineInput = {
+  locale?: "en" | "ru";
   plantId: string;
   milestones?: PlantMilestone[];
   careEvents?: PlantCareEvent[];
@@ -49,10 +52,6 @@ function dateKey(value: string | null | undefined) {
 
 function sortAt(value: string | null | undefined, fallback?: string | null) {
   return value ?? fallback ?? "0000-01-01T00:00:00.000Z";
-}
-
-function localized(value: { en?: string | null; ru?: string | null } | undefined | null) {
-  return value?.ru ?? value?.en ?? undefined;
 }
 
 function milestoneKind(milestone: PlantMilestone): PlantTimelineEventKind | null {
@@ -193,14 +192,14 @@ function photoToEvents(photos: PlantPhoto[] = []): PlantTimelineEvent[] {
   return groups.map(photoToEvent).filter((event): event is PlantTimelineEvent => Boolean(event));
 }
 
-function followUpToEvents(followUp: PlantFollowUp): PlantTimelineEvent[] {
+function followUpToEvents(followUp: PlantFollowUp, locale: "en" | "ru"): PlantTimelineEvent[] {
   const scheduled: PlantTimelineEvent = {
     id: `plant_follow_ups:${followUp.id}:scheduled`,
     plantId: followUp.plantId,
     kind: "followup_scheduled",
     occurredAt: dateKey(followUp.dueAt),
     sortAt: sortAt(followUp.dueAt, followUp.createdAt),
-    title: "followUps.title",
+    title: photoTaskCopy(followUp.reason, locale, 0).title,
     body: `followUps.reason.${followUp.reason}`,
     origin: "plant_follow_ups",
     payload: { followUpId: followUp.id, reason: followUp.reason, taskType: followUp.taskType, status: followUp.status }
@@ -218,15 +217,15 @@ function followUpToEvents(followUp: PlantFollowUp): PlantTimelineEvent[] {
       kind: "followup_completed",
       occurredAt: dateKey(followUp.updatedAt ?? followUp.createdAt),
       sortAt: sortAt(followUp.updatedAt ?? followUp.createdAt),
-      title: localized(followUp.timelineEntry?.title) ?? "milestones.follow_up_completed.title",
-      body: localized(followUp.timelineEntry?.body ?? followUp.summary) ?? "milestones.follow_up_completed.description",
+      title: translated(followUp.timelineEntry?.title,locale) || "milestones.follow_up_completed.title",
+      body: translated(followUp.timelineEntry?.body,locale) || translated(followUp.summary,locale) || "milestones.follow_up_completed.description",
       origin: "plant_follow_ups",
       payload: { followUpId: followUp.id, result: followUp.result, summary: followUp.summary, comparison: followUp.comparison }
     }
   ];
 }
 
-function analysisToEvent(analysis: PlantAnalysisRecord): PlantTimelineEvent | null {
+function analysisToEvent(analysis: PlantAnalysisRecord, locale: "en" | "ru"): PlantTimelineEvent | null {
   const raw = analysis.rawResult;
   const mode = raw && typeof raw === "object" ? raw.analysisMode : null;
   if (mode !== "plant_checkin") {
@@ -240,7 +239,7 @@ function analysisToEvent(analysis: PlantAnalysisRecord): PlantTimelineEvent | nu
     occurredAt: dateKey(analysis.createdAt),
     sortAt: sortAt(analysis.createdAt),
     title: "milestones.follow_up_completed.title",
-    body: localized(raw?.photoComparison?.message ?? analysis.summary) ?? "milestones.follow_up_completed.description",
+    body: translated(raw?.photoComparison?.message,locale) || translated(analysis.summary,locale) || "milestones.follow_up_completed.description",
     origin: "plant_analyses",
     payload: { analysisId: analysis.id, condition: analysis.condition, photoComparison: raw?.photoComparison }
   };
@@ -260,11 +259,21 @@ function eventRank(event: PlantTimelineEvent) {
 }
 
 export function buildPlantTimeline(input: TimelineInput): PlantTimelineEvent[] {
+  const locale = input.locale ?? "ru";
   const candidates = [
-    ...(input.milestones ?? []).map(milestoneToEvent),
+    ...(input.milestones ?? []).map(m => {
+      if (m.type === "follow_up_completed" && m.photoId) {
+        const match = input.followUps?.find(f=>f.plantId===m.plantId && f.completedPhotoIds?.includes(m.photoId!));
+        if (match) return null; // the bilingual follow-up already represents this entry
+      }
+      if (!m.isManual && (m.type === "follow_up_completed" || m.type === "soil_checked") && m.note && wrongLanguage(m.note,locale)) {
+        return milestoneToEvent({...m,note:undefined});
+      }
+      return milestoneToEvent(m);
+    }),
     ...(input.careEvents ?? []).map(careEventToEvent),
-    ...(input.analyses ?? []).map(analysisToEvent),
-    ...(input.followUps ?? []).flatMap(followUpToEvents),
+    ...(input.analyses ?? []).map(a => analysisToEvent(a, locale)),
+    ...(input.followUps ?? []).flatMap(f => followUpToEvents(f, locale)),
     ...photoToEvents(input.photos)
   ].filter((event): event is PlantTimelineEvent => Boolean(event && event.plantId === input.plantId));
 
@@ -285,3 +294,4 @@ export function buildPlantTimeline(input: TimelineInput): PlantTimelineEvent[] {
     return a.id.localeCompare(b.id);
   });
 }
+

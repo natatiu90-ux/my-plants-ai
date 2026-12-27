@@ -1,3 +1,4 @@
+import { translated } from "./analysis-locale";
 import { toDateKey } from "./date-format";
 import { visualConcerns } from "./plant-visual-evidence";
 import type { Locale } from "@/i18n/dictionaries";
@@ -50,7 +51,7 @@ export type ConversationalCareState = {
 };
 
 function localized(value: LocalizedText | undefined | null, locale: Locale) {
-  return value?.[locale] || value?.en || value?.ru || "";
+  return translated(value,locale);
 }
 
 function includesAny(value: string, words: string[]) {

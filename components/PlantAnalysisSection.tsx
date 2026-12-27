@@ -1,5 +1,6 @@
 "use client";
 
+import { translated } from "@/lib/analysis-locale";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { formatRelativeDate } from "@/lib/date-format";
@@ -43,7 +44,7 @@ type StructuredHypothesis = {
 type RecommendationDensity = "healthy" | "minor" | "serious";
 
 function localized(value: { en?: string | null; ru?: string | null } | undefined, locale: "en" | "ru") {
-  return value?.[locale] || value?.en || value?.ru || "";
+  return translated(value,locale);
 }
 
 function daysSince(dateKey?: string) {
@@ -355,7 +356,7 @@ export function PlantAnalysisSection({
 
     const observations = analysis.rawResult?.visibleObservations?.map((item) => localized(item, locale)).filter(Boolean) ?? [];
     const uncertainties = analysis.rawResult?.uncertainties?.map((item) => localized(item, locale)).filter(Boolean) ?? [];
-    const recommendationTexts = analysis.recommendations.map((item) => item[locale] || item.en || item.ru || "").filter(Boolean);
+    const recommendationTexts = analysis.recommendations.map((item) => translated(item,locale)).filter(Boolean);
     const combinedTextWithoutUncertainty = [localized(analysis.summary, locale), ...observations, ...recommendationTexts].join(" ");
     const combinedText = [combinedTextWithoutUncertainty, ...uncertainties].join(" ");
     const recentRepot = milestones

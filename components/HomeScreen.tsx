@@ -188,12 +188,12 @@ export function HomeScreen() {
   const attentionCount = duePlantIds.length;
   const isReady = status === "ready";
   useEffect(() => {
-    if (hasUnfinishedAddPlantDraft()) {
+    if (isReady && userId && hasUnfinishedAddPlantDraft(userId)) {
       setIsAddOpen(true);
     }
     const dismissedUntil = Number(window.localStorage.getItem(homeSetupDismissedKey) ?? "0");
     setIsHomeSetupDismissed(dismissedUntil > Date.now());
-  }, []);
+  }, [isReady, userId]);
   useEffect(() => {
     if (!userId || !homes.length) return;
     const key = `${selectedHomeStoragePrefix}${userId}`;
@@ -266,7 +266,7 @@ export function HomeScreen() {
         {isReady && plants.length > 0 ? <PlantList plants={plants} careActionByPlantId={careActionByPlantId} /> : null}
       </div>
       <FloatingAddButton onClick={() => setIsAddOpen(true)} />
-      {isAddOpen ? <AddPlantWizard onClose={() => setIsAddOpen(false)} /> : null}
+      {isAddOpen && userId ? <AddPlantWizard key={userId} onClose={() => setIsAddOpen(false)} /> : null}
       {isHomeImportOpen && homes[0] ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1c1c1e]/20 px-4 pb-4 backdrop-blur-[2px] sm:items-center sm:pb-0">
           <div role="dialog" aria-modal="true" className="max-h-[calc(100dvh-24px)] w-full max-w-[430px] overflow-y-auto rounded-[30px] bg-cream p-4 shadow-[0_20px_60px_rgba(0,0,0,0.18)]">
