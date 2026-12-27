@@ -24,7 +24,7 @@ export async function beginPreview(owner:string,key:string) {
   const folder = derive(owner).toString("hex");
   const {data,error} = await store.list(folder,{limit:1000});
   if (error || !data || data.length >= 1000) throw new Error("preview_list_failed");
-  const plan = planSlot(data,key,Date.now());
+  const plan = planSlot(data.map(f=>({name:f.name,created_at:f.created_at ?? ""})),key,Date.now());
   if (plan.kind === "cached") {
     const path = folder+"/"+plan.file;
     const read = await store.download(path);
