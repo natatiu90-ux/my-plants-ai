@@ -11,8 +11,20 @@ export function analysisUsage(model: string, usage: Usage) {
 }
 
 // Per-user, per-content key, not client file names or transient upload IDs.
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== "object") return value;
+  const obj = value as Record<string,unknown>;
+  return Object.fromEntries(Object.keys(obj).sort().map(key => {
+    let v = obj[key];
+    if (typeof v === "string" && ["environmentContext","previousAnalysis","recentCareEvents","userProvidedSpecies","comparisonTargetPhotoIds"].includes(key)) {
+      try { v = JSON.parse(v); } catch { /* Preserve free text. */ }
+    }
+    return [key,canonical(v)];
+  }));
+}
 export async function analysisRequestKey(userId: string, version: string, context: unknown, files: File[]) {
-  const hash = createHash("sha256").update(JSON.stringify([userId, version, context]));
+  const hash = createHash("sha256").update(JSON.stringify([userId, version, canonical(context)]));
   for (const file of files) hash.update(createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest());
   return hash.digest("hex");
 }
@@ -27,7 +39,7 @@ export function createAnalysisRequestGuard(options: { ttlMs?: number; limit?: nu
   const entries = new Map<string, Entry>();
   const calls = new Map<string, number[]>();
   return {
-    begin(owner: string, key: string): { kind: "new" | "pending" | "limited" } | { kind: "cached"; result: Result } {
+    begin(owner: string, key: string): { kind: "new" | "pending" | "limited"; slot?: string } | { kind: "cached"; result: Result } {
       const t = now();
       entries.forEach((value, id) => { if (value.expires <= t) entries.delete(id); });
       calls.forEach((values, id) => { const recent = values.filter(v => v > t - windowMs); if (recent.length) calls.set(id, recent); else calls.delete(id); });

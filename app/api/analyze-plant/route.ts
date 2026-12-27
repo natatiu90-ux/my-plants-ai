@@ -1080,6 +1080,7 @@ export async function POST(request: Request) {
     admission.kind === "pending" ? "Analysis already in progress." : "Analysis limit reached. Try later.",
     429, undefined, "request_guard", trace
   );
+  console.info("plant_ai_admitted", {analysisMode, shared: Boolean(admission.slot)});
   let requestSucceeded = false;
   const controller = new AbortController();
   let didOpenAITimeOut = false;
@@ -1388,7 +1389,7 @@ export async function POST(request: Request) {
     });
 
     const result = { ok: true, analysis: speciesAwareAnalysis, model: response.model ?? model, usage };
-    await finishAnalysisRequest(user.id, requestKey, result).catch(() => console.warn("ai_request_guard_finish_failed"));
+    await finishAnalysisRequest(user.id, requestKey, result, admission.slot).catch(() => console.warn("ai_request_guard_finish_failed"));
     requestSucceeded = true;
     return NextResponse.json({ ...result, trace, ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {}) });
   } catch (error) {
@@ -1432,7 +1433,7 @@ export async function POST(request: Request) {
     );
   } finally {
     clearTimeout(timeout);
-    if (!requestSucceeded) await finishAnalysisRequest(user.id, requestKey).catch(() => console.warn("ai_request_guard_finish_failed"));
+    if (!requestSucceeded) await finishAnalysisRequest(user.id, requestKey, undefined, admission.slot).catch(() => console.warn("ai_request_guard_finish_failed"));
   }
 }
 

@@ -36,3 +36,24 @@ test("AI usage: cached input discounted; reasoning tokens already included in ou
   assert.equal(analysisUsage("different-model", { input_tokens: 1, output_tokens: 1 }).estimatedCostUsd, null);
   assert.equal(analysisUsage("gpt-6.1-terra", null).estimatedCostUsd, null);
 });
+
+import {planSlot,hour,reuseMs} from "./preview-ai-slots";
+test("Workers claim the same exclusive slot; completion, failure and timeout are distinct",()=>{
+  const now=Date.now();
+  const file=(name:string,age=0)=>({name,created_at:new Date(now-age).toISOString()});
+  assert.deepEqual(planSlot([],"a",now),planSlot([],"b",now));
+  const lock=file("1.lock");
+  assert.equal(planSlot([lock],"a",now).kind,"pending");
+  assert.equal(planSlot([lock,file("1.a.ok")],"a",now).kind,"cached");
+  assert.equal(planSlot([lock,file("1.a.ok")],"b",now).kind,"new");
+  assert.equal(planSlot([lock,file("1.a.fail")],"a",now).kind,"new");
+  assert.equal(planSlot([file("1.lock",reuseMs)],"a",now).kind,"new");
+  const full=Array.from({length:20},(_,i)=>file(i+1+".lock",reuseMs));
+  assert.equal(planSlot(full,"b",now).kind,"limited");
+  assert.equal(planSlot(full,"b",now+hour).kind,"new");
+});
+test("Reordered JSON shares a key while changes in care remain distinct",async()=>{
+  const k=(s:string)=>analysisRequestKey("u","v",{environmentContext:s},[]);
+  assert.equal(await k('{"a":1,"b":2}'),await k('{ "b":2, "a":1}'));
+  assert.notEqual(await k('{"a":1}'),await k('{"a":2}'));
+});
