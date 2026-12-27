@@ -117,6 +117,7 @@ function byNewest(a: PlantAnalysisRecord, b: PlantAnalysisRecord) {
 export function selectPlantDetailAnalysisContext(input: {
   plant: Plant;
   analyses: PlantAnalysisRecord[];
+  now?: Date;
   milestones?: PlantMilestone[];
   followUps?: PlantFollowUp[];
   hypothesisResolutions?: PlantHypothesisResolution[];
@@ -127,7 +128,7 @@ export function selectPlantDetailAnalysisContext(input: {
   const meaningfulAnalysis = analyses.find((analysis) => !isGenericPositiveCheckin(analysis) && isRecoveryAnalysis(analysis)) ?? latestAnalysis;
   const recoveryContext =
     input.plant.status === "needs_attention" ||
-    hasRecentRecoveryMilestone(input.milestones ?? []) ||
+    hasRecentRecoveryMilestone(input.milestones ?? [], input.now) ||
     hasActiveRecoveryFollowUp(input.followUps ?? []);
 
   const selected =
@@ -155,4 +156,5 @@ export function selectPlantDetailAnalysisContext(input: {
 export function plantDetailAnalysisMode(analysis?: PlantAnalysisRecord) {
   return analysisMode(analysis);
 }
+
 

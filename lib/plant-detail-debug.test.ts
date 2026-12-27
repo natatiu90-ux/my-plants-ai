@@ -75,7 +75,8 @@ const analyses = [latestHealthyCheckin, oldRecoveryAnalysis];
 const analysisContext = selectPlantDetailAnalysisContext({
   plant,
   analyses,
-  milestones: [milestone],
+  now: new Date("2026-07-24T12:00:00"),
+    milestones: [milestone],
   followUps: [],
   hypothesisResolutions: [],
   secondaryDataReady: true
@@ -123,3 +124,4 @@ assert.equal(debugData.milestonesCount, 1, "milestones should be counted");
 assert.equal(debugData.timelineKinds.includes("photo_added"), true, "grouped photo events should appear in debug timeline");
 
 console.log("plant-detail-debug tests passed");
+

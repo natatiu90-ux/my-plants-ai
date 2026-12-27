@@ -284,7 +284,7 @@ function hasChangedContextChanges(value: RecommendationChangedContext) {
 export function changedContextSince(
   previous: Record<string, unknown> | undefined,
   current: RecommendationContextSnapshot,
-  options: { previousPromptVersion?: string; currentPromptVersion?: string; previousModelVersion?: string; currentModelVersion?: string } = {}
+  options: { previousAnalysisId?: string; previousPromptVersion?: string; currentPromptVersion?: string; previousModelVersion?: string; currentModelVersion?: string } = {}
 ): RecommendationChangedContext {
   const previousRoom = previous?.room && typeof previous.room === "object" ? (previous.room as Record<string, unknown>) : undefined;
   const previousHome = previous?.home && typeof previous.home === "object" ? (previous.home as Record<string, unknown>) : undefined;
@@ -324,7 +324,7 @@ export function changedContextSince(
 
   changes.system.promptVersion = Boolean(options.previousPromptVersion && options.currentPromptVersion && options.previousPromptVersion !== options.currentPromptVersion);
   changes.system.modelVersion = Boolean(options.previousModelVersion && options.currentModelVersion && options.previousModelVersion !== options.currentModelVersion);
-  if (previousAnalysis?.latestCheckinAnalysisId !== current.analysis?.latestCheckinAnalysisId && current.analysis?.latestCheckinMeaningfulChange) {
+  if (previousAnalysis?.latestCheckinAnalysisId !== current.analysis?.latestCheckinAnalysisId && options.previousAnalysisId !== current.analysis?.latestCheckinAnalysisId && current.analysis?.latestCheckinMeaningfulChange) {
     changes.care.history = true;
   }
   return changes;
@@ -426,6 +426,7 @@ export function stableRecommendationFingerprint(input: {
 
 export function recommendationRevisionIsUnchanged(input: {
   currentRevision?: PlantRecommendationRevision;
+  sourceAnalysisId?: string;
   contextSnapshot: RecommendationContextSnapshot;
   changedContext: RecommendationChangedContext;
   recommendations: PlantAnalysisRecord["recommendations"];
@@ -437,7 +438,8 @@ export function recommendationRevisionIsUnchanged(input: {
   if (!input.currentRevision || !input.currentRevision.isCurrent) {
     return false;
   }
-  if (hasChangedContextChanges(input.changedContext)) {
+  if (input.sourceAnalysisId && input.currentRevision.analysisId !== input.sourceAnalysisId) return false;
+  if (hasChangedContextChanges(input.changedContext) || hasChangedContextChanges(changedContextSince(input.currentRevision.contextSnapshot, input.contextSnapshot, { previousAnalysisId: input.currentRevision.analysisId }))) {
     return false;
   }
   if ((input.currentRevision.promptVersion ?? RECOMMENDATION_PROMPT_VERSION) !== (input.promptVersion ?? RECOMMENDATION_PROMPT_VERSION)) {
@@ -487,21 +489,13 @@ export function isRecommendationStale(input: {
   if (input.currentRevision?.isCurrent) {
     const currentSnapshot = buildRecommendationContextSnapshot(input);
     const changedContext = changedContextSince(input.currentRevision.contextSnapshot, currentSnapshot, {
+      previousAnalysisId: input.currentRevision.analysisId,
       previousPromptVersion: input.currentRevision.promptVersion,
       currentPromptVersion: RECOMMENDATION_PROMPT_VERSION,
       previousModelVersion: input.currentRevision.modelVersion
     });
     return (
       hasChangedContextChanges(changedContext) ||
-      Boolean(
-        currentSnapshot.analysis?.latestCheckinMeaningfulChange &&
-          currentSnapshot.analysis.latestCheckinCreatedAt &&
-          input.currentRevision.createdAt &&
-          timestamp(currentSnapshot.analysis.latestCheckinCreatedAt) != null &&
-          timestamp(input.currentRevision.createdAt) != null &&
-          (timestamp(currentSnapshot.analysis.latestCheckinCreatedAt) as number) > (timestamp(input.currentRevision.createdAt) as number)
-      ) ||
-      Boolean(currentSnapshot.analysis?.latestCheckinMeaningfulChange && currentSnapshot.analysis.latestCheckinAnalysisId && input.currentRevision.analysisId !== currentSnapshot.analysis.latestCheckinAnalysisId) ||
       input.currentRevision.promptVersion !== RECOMMENDATION_PROMPT_VERSION ||
       input.currentRevision.recommendationVersion !== RECOMMENDATION_VERSION
     );
@@ -520,3 +514,4 @@ export function isRecommendationStale(input: {
   const analysisAt = lastAnalysisTimestamp(input.analysis);
   return Boolean(analysisAt != null && contextAt != null && contextAt > analysisAt);
 }
+

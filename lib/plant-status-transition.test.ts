@@ -92,6 +92,7 @@ assert.equal(
       checkinResult: "improved",
       photoComparison: { reliableComparison: true }
     },
+    now: new Date("2026-07-24T12:00:00"),
     milestones: [repottingMilestone]
   }),
   "check_soon",
@@ -115,8 +116,11 @@ assert.equal(
 assert.equal(
   shouldSuppressHealthyCheckinStatus({
     plant: plant({ status: "check_soon" }),
+    now: new Date("2026-07-24T12:00:00"),
+    milestones: [repottingMilestone],
     analysis: analysis({ rawResult: { analysisMode: "plant_checkin", plantStatus: "healthy" } })
   }),
   true,
   "UI should not show generic healthy status for a positive check-in while the plant remains in recovery"
 );
+

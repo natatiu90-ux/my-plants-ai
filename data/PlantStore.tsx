@@ -1715,6 +1715,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         currentRevision &&
         recommendationRevisionIsUnchanged({
           currentRevision,
+          sourceAnalysisId: input.analysisId,
           contextSnapshot: input.contextSnapshot,
           changedContext: input.changedContext ?? {
             home: { city: false, country: false, type: false, humidity: false, airConditioning: false, weather: false },
@@ -2024,4 +2025,5 @@ export function usePlantStore() {
 
   return context;
 }
+
 

@@ -151,8 +151,8 @@ export const careActionFixtures: CareActionFixture[] = [
   },
   {
     name: "dry soil answer can switch to watering action",
-    plant: plant({ nextAction: "water", nextCheckAt: undefined, lastSoilCheckedAt: "2026-07-15", lastSoilResult: "dry" }),
-    resolutions: [soilResolution({ status: "confirmed", userResult: "dry" })],
+    plant: plant({ nextAction: "water", nextCheckAt: undefined, lastSoilCheckedAt: "2026-07-16", lastSoilResult: "dry" }),
+    resolutions: [soilResolution({ status: "confirmed", userResult: "dry", resolvedAt: "2026-07-16T08:00:00.000Z", createdAt: "2026-07-16T08:00:00.000Z" })],
     expected: {
       actionType: "water",
       status: "due",
@@ -270,3 +270,4 @@ const failedCarePersistenceStillDue = deriveCareActionState(
 if (!failedCarePersistenceStillDue.isActionable || failedCarePersistenceStillDue.status !== "due") {
   throw new Error("Failed soil persistence must leave the due soil CTA retryable.");
 }
+

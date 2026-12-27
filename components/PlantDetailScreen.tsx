@@ -480,7 +480,13 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const [baselineSaving, setBaselineSaving] = useState(false);
   const [sunlightSavingKey, setSunlightSavingKey] = useState<string | null>(null);
   const [photoAssessment, setPhotoAssessment] = useState<PhotoAssessmentState>({ status: "idle" });
-  const [weatherContext, setWeatherContext] = useState<HomeWeatherContext | null>(null);
+  const [weatherState, setWeatherState] = useState<{ key: string; context: HomeWeatherContext | null } | null>(null);
+  const weatherHome = homes.find((item) => item.id === plant?.homeId);
+  const weatherCity = weatherHome?.city;
+  const weatherCountry = weatherHome?.country;
+  const weatherKey = weatherCity ? JSON.stringify([plantId, weatherHome?.id, weatherCity, weatherCountry]) : null;
+  const weatherContext = weatherState && weatherState.key === weatherKey ? weatherState.context : null;
+  const weatherContextReady = !weatherKey || weatherState?.key === weatherKey;
   const [recommendationRefreshState, dispatchRecommendationRefresh] = useReducer(recommendationRefreshReducer, { status: "idle" });
   const visibleRecommendationRefreshState = recommendationRefreshStateForPlant(recommendationRefreshState, plantId);
   const loggedEvents = useRef(new Set<string>());
@@ -521,31 +527,25 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   }, [plantId]);
 
   useEffect(() => {
-    if (!plant?.homeId) {
-      setWeatherContext(null);
-      return;
-    }
-
-    const home = homes.find((item) => item.id === plant.homeId);
-    if (!home?.city) {
-      setWeatherContext(null);
-      return;
-    }
-
+    if (!weatherKey || !weatherCity) return;
     const controller = new AbortController();
-    loadHomeWeatherContext(home, controller.signal)
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setWeatherState({ key: weatherKey, context: null });
+    }, 8000);
+    loadHomeWeatherContext({ city: weatherCity, country: weatherCountry }, controller.signal)
       .then((context) => {
-        if (!controller.signal.aborted && activePlantIdRef.current === plant.id) {
-          setWeatherContext(context);
-        }
+        if (!controller.signal.aborted) setWeatherState({ key: weatherKey, context });
       })
       .catch(() => {
-        if (!controller.signal.aborted && activePlantIdRef.current === plant.id) {
-          setWeatherContext(null);
-        }
-      });
-    return () => controller.abort();
-  }, [homes, plant?.homeId, plant?.id]);
+        if (!controller.signal.aborted) setWeatherState({ key: weatherKey, context: null });
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [weatherKey, weatherCity, weatherCountry]);
 
   useEffect(() => {
     if (visibleRecommendationRefreshState.status !== "success" && visibleRecommendationRefreshState.status !== "unchanged") {
@@ -1257,6 +1257,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       formData.append("currentLightCondition", plant.lightConditionKey ? t(plant.lightConditionKey) : "");
       formData.append("environmentContext", formatEnvironmentContextForPrompt(buildPlantEnvironmentContext({ plant, homes, rooms, weather: weatherContext })));
       const changedContext = changedContextSince(currentRecommendationRevision?.contextSnapshot, sourceContextSnapshot, {
+        previousAnalysisId: currentRecommendationRevision?.analysisId,
         previousPromptVersion: currentRecommendationRevision?.promptVersion,
         currentPromptVersion: RECOMMENDATION_PROMPT_VERSION,
         previousModelVersion: currentRecommendationRevision?.modelVersion
@@ -1401,7 +1402,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   return (
     <main className={`mx-auto min-h-screen w-full max-w-[430px] bg-cream px-5 ${careActionState?.isActionable ? "pb-[calc(9rem+env(safe-area-inset-bottom))]" : "pb-10"}`}>
       <RecommendationAutoRefresh
-        shouldRefresh={secondaryDataReady && !baselineQuestion && recommendationsAreStale && !photoAssessmentBlocksAutoRefresh}
+        shouldRefresh={secondaryDataReady && weatherContextReady && !baselineQuestion && recommendationsAreStale && !photoAssessmentBlocksAutoRefresh}
         refreshKey={recommendationRefreshKey}
         status={visibleRecommendationRefreshState.status}
         onRefresh={() => void updateRecommendations()}
@@ -1663,4 +1664,5 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     </main>
   );
 }
+
 

@@ -25,16 +25,16 @@ function includesAny(text: string, words: string[]) {
   return words.some((word) => value.includes(word));
 }
 
-function daysSince(dateKey?: string | null) {
+function daysSince(dateKey?: string | null, now = new Date()) {
   if (!dateKey) return null;
   const date = new Date(`${dateKey.slice(0, 10)}T12:00:00`);
-  const today = new Date();
+  const today = new Date(now);
   today.setHours(12, 0, 0, 0);
   return Math.max(0, Math.round((today.getTime() - date.getTime()) / (24 * 60 * 60 * 1000)));
 }
 
-function recentMilestone(milestones: PlantMilestone[], types: PlantMilestone["type"][], maxDays: number) {
-  return milestones.some((milestone) => types.includes(milestone.type) && milestone.eventDate && (daysSince(milestone.eventDate) ?? Number.POSITIVE_INFINITY) <= maxDays);
+function recentMilestone(milestones: PlantMilestone[], types: PlantMilestone["type"][], maxDays: number, now?: Date) {
+  return milestones.some((milestone) => types.includes(milestone.type) && milestone.eventDate && (daysSince(milestone.eventDate, now) ?? Number.POSITIVE_INFINITY) <= maxDays);
 }
 
 function rawPlantStatus(analysis?: PlantAnalysisRecord): PlantHealthStatus | null {
@@ -226,13 +226,14 @@ export function derivePlantHealthStatus(input: {
   plant: Plant;
   analysis?: PlantAnalysisRecord;
   careActionState?: DerivedCareActionState | null;
+  now?: Date;
   milestones?: PlantMilestone[];
   followUps?: PlantFollowUp[];
 }): DerivedPlantHealthStatus {
   const { plant, analysis, careActionState, milestones = [], followUps = [] } = input;
   const aiStatus = rawPlantStatus(analysis);
   const recoveryContext =
-    hasActiveRecoveryFollowUp(followUps) || hasRecentRecoveryMilestone(milestones);
+    hasActiveRecoveryFollowUp(followUps) || hasRecentRecoveryMilestone(milestones, input.now);
 
   if (careActionState?.isActionable && careActionState.status === "due") {
     if (careActionState.actionType === "water") {
@@ -270,7 +271,7 @@ export function derivePlantHealthStatus(input: {
     return healthMeta("needs_attention", "legacy_needs_attention");
   }
 
-  if (recoveryContext || recentMilestone(milestones, ["moved_home"], 21)) {
+  if (recoveryContext || recentMilestone(milestones, ["moved_home"], 21, input.now)) {
     return healthMeta("adapting", "recent_care_change");
   }
 

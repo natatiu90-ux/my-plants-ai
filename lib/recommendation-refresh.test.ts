@@ -357,4 +357,24 @@ assert.equal(
   "meaningful check-in newer than the current revision should make recommendations stale"
 );
 
+const checkinInput = {
+  plant, analysis: meaningfulCheckin, homes: [home], rooms: [room],
+  milestones: [], careEvents: [], hypothesisResolutions: [],
+  analyses: [meaningfulCheckin, analysis]
+};
+const appliedSnapshot = buildRecommendationContextSnapshot({ ...checkinInput, currentRevision: revision });
+const appliedRevision = { ...revision, contextSnapshot: appliedSnapshot };
+assert.equal(isRecommendationStale({ ...checkinInput, currentRevision: appliedRevision }), false,
+  "A meaningful check-in already captured in the saved context must not trigger another refresh");
+assert.equal(isRecommendationStale({ ...checkinInput, currentRevision: { ...revision, analysisId: meaningfulCheckin.id } }), false,
+  "Legacy revision with the same source check-in is already up to date");
+assert.equal(isRecommendationStale({
+  ...checkinInput, currentRevision: appliedRevision, plant: { ...plant, positionInRoom: "windowsill" }
+}), true, "A new plant location still triggers refresh");
+assert.equal(recommendationRevisionIsUnchanged({
+  currentRevision: revision, sourceAnalysisId: meaningfulCheckin.id, contextSnapshot: appliedSnapshot,
+  changedContext: unchangedContext, recommendations: analysis.recommendations, structuredResult: analysis.rawResult
+}), false, "The same recommendation text cannot hide a new source check-in");
+
 console.log("recommendation-refresh tests passed");
+

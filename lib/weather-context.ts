@@ -97,7 +97,7 @@ export async function loadHomeWeatherContext(home: Pick<HomeContext, "city" | "c
     return context;
   } catch {
     const fallback: HomeWeatherContext = { status: "unavailable", source: "failed", fetchedAt: now, heatLevel: "none" };
-    weatherCache.set(key, fallback);
+    if (!signal?.aborted) weatherCache.set(key, fallback);
     return fallback;
   }
 }
@@ -162,3 +162,4 @@ export function summarizedWeatherForSnapshot(weather: HomeWeatherContext | null 
     source: weather.source
   };
 }
+

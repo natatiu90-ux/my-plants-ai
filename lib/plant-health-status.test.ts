@@ -61,6 +61,7 @@ assert.equal(
     plant: basePlant,
     analysis: { ...healthyAnalysis, rawResult: {} },
     careActionState: deriveCareActionState(basePlant, [], new Date("2026-07-17T12:00:00")),
+    now: new Date("2026-07-17T12:00:00"),
     milestones: [recentRepot]
   }).status,
   "adapting"
@@ -76,7 +77,7 @@ assert.equal(
   "healthy"
 );
 
-const waterPlant = { ...basePlant, nextAction: "water" as const };
+const waterPlant = { ...basePlant, nextAction: "water" as const, lastSoilCheckedAt: "2026-07-17", lastSoilResult: "dry" as const };
 assert.equal(
   derivePlantHealthStatus({
     plant: waterPlant,
@@ -110,7 +111,7 @@ const noActionNeedsAttention = {
   }
 } as PlantAnalysisRecord;
 
-assert.equal(alignPlantHealthStatusWithUrgency("needs_attention", noActionNeedsAttention), "healthy");
+assert.equal(alignPlantHealthStatusWithUrgency("needs_attention", noActionNeedsAttention), "needs_attention");
 
 const immediateAction = {
   ...healthyAnalysis,
@@ -143,7 +144,7 @@ assert.equal(
     plant: { ...basePlant, status: "needs_attention" },
     analysis: healthyAnalysis
   }).status,
-  "watch",
+  "needs_attention",
   "previous needs_attention should not become healthy from one healthy AI result"
 );
 
@@ -209,3 +210,4 @@ assert.equal(
 );
 
 console.log("plant-health-status tests passed");
+

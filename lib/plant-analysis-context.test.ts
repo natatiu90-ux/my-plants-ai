@@ -69,7 +69,8 @@ const recentPruning: PlantMilestone = {
 const context = selectPlantDetailAnalysisContext({
   plant,
   analyses: [genericHealthyCheckin, recoveryAnalysis],
-  milestones: [recentPruning],
+  now: new Date("2026-07-24T12:00:00"),
+    milestones: [recentPruning],
   followUps: [],
   hypothesisResolutions: [],
   secondaryDataReady: true
@@ -93,3 +94,4 @@ assert.equal(healthyOnly.meaningfulAnalysis?.id, "only-healthy", "truly healthy 
 assert.equal(healthyOnly.recoveryContext, false, "healthy-only data should not invent recovery context");
 
 console.log("plant-analysis-context tests passed");
+

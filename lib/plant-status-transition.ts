@@ -7,6 +7,7 @@ export function deriveRepeatedPhotoStatus(input: {
   incomingCondition?: Plant["status"] | null;
   incomingRawResult?: unknown;
   followUps?: PlantFollowUp[];
+  now?: Date;
   milestones?: PlantMilestone[];
 }): Plant["status"] {
   const previous = input.previousPlant.status;
@@ -16,10 +17,10 @@ export function deriveRepeatedPhotoStatus(input: {
   if (result === "unclear") return previous;
   const followUps = input.followUps ?? [];
   const milestones = input.milestones ?? [];
-  const recovery = hasActiveRecoveryFollowUp(followUps) || hasRecentRecoveryMilestone(milestones) || previous === "needs_attention" ||
+  const recovery = hasActiveRecoveryFollowUp(followUps) || hasRecentRecoveryMilestone(milestones, input.now) || previous === "needs_attention" ||
     ["adapting", "action_needed", "needs_attention"].includes(input.previousAnalysis?.rawResult?.plantStatus ?? "");
   if (recovery) {
-    if (canFinishRecovery(raw, followUps, milestones)) return "healthy";
+    if (canFinishRecovery(raw, followUps, milestones, input.now)) return "healthy";
     if (raw.plantStatus === "healthy" || result === "improved") return "check_soon";
     return previous === "needs_attention" ? previous : "check_soon";
   }
@@ -29,9 +30,11 @@ export function deriveRepeatedPhotoStatus(input: {
 export function shouldSuppressHealthyCheckinStatus(input: {
   plant: Plant;
   analysis?: PlantAnalysisRecord | null;
+  now?: Date;
   milestones?: PlantMilestone[];
   followUps?: PlantFollowUp[];
 }) {
   return input.analysis?.rawResult?.analysisMode === "plant_checkin" && input.analysis.rawResult.plantStatus === "healthy" &&
-    (hasActiveRecoveryFollowUp(input.followUps ?? []) || hasRecentRecoveryMilestone(input.milestones ?? []));
+    (hasActiveRecoveryFollowUp(input.followUps ?? []) || hasRecentRecoveryMilestone(input.milestones ?? [], input.now));
 }
+
