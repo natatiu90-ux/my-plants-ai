@@ -149,6 +149,7 @@ export interface PlantFollowUp {
 }
 
 export interface PlantAnalysisRecord {
+  recordedAt?: string;
   id: string;
   plantId: string;
   condition: PlantStatus;
@@ -355,6 +356,7 @@ export interface PlantMilestone {
 }
 
 export interface PlantPhoto {
+  recordedAt?: string;
   id: string;
   plantId: string;
   url: string;
@@ -370,3 +372,4 @@ export interface PlantPhoto {
     recommendations?: string[];
   };
 }
+

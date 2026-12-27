@@ -62,3 +62,9 @@ test("Legacy checks and same-day watering stay in order without duplicate pairs"
   assert.deepEqual(buildPlantTimeline({plantId,milestones,careEvents:[...careEvents,watering]}).map(e=>e.kind),["soil_check","watering","soil_check"]);
   assert.equal(buildPlantTimeline({plantId,careEvents}).length,2);
 });
+test("Stored photo times keep separate batches and a later check-in in order",()=>{
+  const photos=["08","10"].map(h=>({id:h,plantId,type:"overview" as const,createdAt:day,recordedAt:day+"T"+h+":00:00Z",url:"",isCover:false}));
+  const analyses=[{id:"a",plantId,condition:"healthy" as const,nextAction:null,summary:{en:"OK",ru:"Хорошо"},recommendations:[],rawResult:{analysisMode:"plant_checkin" as const},createdAt:day,recordedAt:day+"T10:01:00Z"}];
+  const events=buildPlantTimeline({plantId,milestones,photos,analyses});
+  assert.deepEqual(events.map(e=>e.kind),["soil_check","checkin_completed","photo_added","soil_check","photo_added"]);
+});

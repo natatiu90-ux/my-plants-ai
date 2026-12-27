@@ -252,6 +252,7 @@ export function mapPhoto(row: PlantPhotoRow): PlantPhoto {
     storageId: row.storage_path,
     storagePath: row.storage_path,
     type: row.photo_type,
+    recordedAt: row.created_at,
     createdAt: toDateKey(row.created_at) ?? row.created_at,
     isCover: row.is_cover,
     analysis: { status: "pending" }
@@ -391,6 +392,7 @@ export function mapAnalysis(row: PlantAnalysisRow): PlantAnalysisRecord {
     recommendations: isRecommendationList(row.recommendations),
     rawResult: isRawAnalysis(row.raw_result),
     model: row.model ?? undefined,
+    recordedAt: row.created_at,
     createdAt: toDateKey(row.created_at) ?? row.created_at,
     resolvedAt: toDateKey(row.resolved_at) ?? undefined
   };

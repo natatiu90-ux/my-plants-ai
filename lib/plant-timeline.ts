@@ -147,18 +147,22 @@ function careEventToEvent(event: PlantCareEvent): PlantTimelineEvent | null {
   };
 }
 
+function recorded(item: PlantPhoto | PlantAnalysisRecord) {
+  return item.recordedAt ?? item.createdAt;
+}
+
 function photoToEvent(photos: PlantPhoto[]): PlantTimelineEvent | null {
   const [firstPhoto] = photos;
   if (!firstPhoto) return null;
-  const newestPhoto = photos.reduce((newest, photo) => (photo.createdAt.localeCompare(newest.createdAt) > 0 ? photo : newest), firstPhoto);
-  const occurredAt = dateKey(newestPhoto.createdAt);
+  const newestPhoto = photos.reduce((newest, photo) => (recorded(photo).localeCompare(recorded(newest)) > 0 ? photo : newest), firstPhoto);
+  const occurredAt = dateKey(recorded(newestPhoto));
   const photoIds = photos.map((photo) => photo.id).sort();
   return {
     id: `plant_photos:${photoIds.join("+")}`,
     plantId: newestPhoto.plantId,
     kind: "photo_added",
     occurredAt,
-    sortAt: sortAt(newestPhoto.createdAt),
+    sortAt: sortAt(recorded(newestPhoto)),
     title: photos.length > 1 ? "history.photos_added" : "history.photo_added",
     origin: "plant_photos",
     payload: { photoIds, photoCount: photos.length, photoType: newestPhoto.type, isCover: photos.some((photo) => photo.isCover) }
@@ -166,15 +170,15 @@ function photoToEvent(photos: PlantPhoto[]): PlantTimelineEvent | null {
 }
 
 function photoToEvents(photos: PlantPhoto[] = []): PlantTimelineEvent[] {
-  const sorted = [...photos].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const sorted = [...photos].sort((a, b) => recorded(a).localeCompare(recorded(b)));
   const groups: PlantPhoto[][] = [];
   const groupingWindowMs = 5 * 60 * 1000;
 
   for (const photo of sorted) {
     const lastGroup = groups[groups.length - 1];
     const lastPhoto = lastGroup?.[lastGroup.length - 1];
-    const lastTime = lastPhoto ? new Date(lastPhoto.createdAt).getTime() : Number.NaN;
-    const currentTime = new Date(photo.createdAt).getTime();
+    const lastTime = lastPhoto ? new Date(recorded(lastPhoto)).getTime() : Number.NaN;
+    const currentTime = new Date(recorded(photo)).getTime();
     const sameBatch =
       lastGroup &&
       lastPhoto?.plantId === photo.plantId &&
@@ -237,7 +241,7 @@ function analysisToEvent(analysis: PlantAnalysisRecord, locale: "en" | "ru"): Pl
     plantId: analysis.plantId,
     kind: "checkin_completed",
     occurredAt: dateKey(analysis.createdAt),
-    sortAt: sortAt(analysis.createdAt),
+    sortAt: sortAt(recorded(analysis)),
     title: "milestones.follow_up_completed.title",
     body: translated(raw?.photoComparison?.message,locale) || translated(analysis.summary,locale) || "milestones.follow_up_completed.description",
     origin: "plant_analyses",
