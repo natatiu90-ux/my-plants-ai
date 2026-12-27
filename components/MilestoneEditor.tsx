@@ -44,9 +44,11 @@ const milestoneTitleKeys: Record<PlantMilestoneType, TranslationKey> = {
 export function MilestoneEditor({
   milestone,
   onCancel,
+  onCheckSoil,
   onSave
 }: {
   milestone?: PlantMilestone;
+  onCheckSoil?: () => void;
   onCancel: () => void;
   onSave: (input: { type: PlantMilestoneType; eventDate: string }) => Promise<void> | void;
 }) {
@@ -59,6 +61,7 @@ export function MilestoneEditor({
   const [isSaving, setIsSaving] = useState(false);
 
   const selectType = (nextType: PlantMilestoneType) => {
+    if (!milestone && nextType === "soil_checked" && onCheckSoil) return onCheckSoil();
     setType(nextType);
     setEventDate((current) => selectMilestoneType(current, today));
     setError(null);

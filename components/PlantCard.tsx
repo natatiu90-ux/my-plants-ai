@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
-import { derivePlantHealthStatus, type PlantHealthStatus } from "@/lib/plant-health-status";
+import { showCareMessage, derivePlantHealthStatus, type PlantHealthStatus } from "@/lib/plant-health-status";
 import { plantCommonName, plantDisplayName } from "@/lib/plant-display";
 import { logNavigationEvent, startNavigationLog } from "@/lib/navigation-performance";
 import type { Plant, PlantAnalysisRecord, PlantFollowUp, PlantMilestone } from "@/types/plant";
@@ -58,7 +58,7 @@ export function PlantCard({
   const styles = cardStyles[healthStatus.status];
   const displayName = plantDisplayName(plant, t("plants.unknownName"));
   const commonName = plantCommonName(plant);
-  const hasCareMessage = careAction.isActionable || careAction.status === "upcoming" || careAction.status === "completed";
+  const hasCareMessage = showCareMessage(healthStatus.status, careAction);
   const cardMessageKey = hasCareMessage ? careAction.cardMessageKey : healthStatus.messageKey;
   const cardMessageParams = hasCareMessage ? careAction.cardMessageParams : undefined;
 

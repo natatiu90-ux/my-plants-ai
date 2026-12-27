@@ -399,7 +399,7 @@ export function PlantAnalysisSection({
     const oldSoilMentioned = includesAny(combinedText, ["compacted", "old soil", "salt buildup", "пересад", "стар", "уплотнен", "сол"]);
     const drainageMentioned = includesAny(combinedText, ["drainage", "drain", "дренаж", "отверст"]);
     const rootMentioned = includesAny(combinedTextWithoutUncertainty, ["root", "roots", "корн"]);
-    const soilCheckedToday = plant.lastSoilCheckedAt ? daysSince(plant.lastSoilCheckedAt) === 0 : false;
+    const soilCheckedToday = [plant.lastSoilCheckedAt, plant.lastWateredAt].some(date => date && daysSince(date) === 0);
     const structuredHypotheses = structuredHypothesesFrom(analysis.rawResult);
     const structuredSoil = structuredFor(structuredHypotheses, "soil_condition");
     const structuredRepotting = structuredFor(structuredHypotheses, "repotting");

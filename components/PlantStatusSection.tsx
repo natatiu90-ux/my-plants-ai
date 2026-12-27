@@ -3,7 +3,7 @@
 import { StatusBadge } from "./StatusBadge";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
-import { derivePlantHealthStatus } from "@/lib/plant-health-status";
+import { showCareMessage, derivePlantHealthStatus } from "@/lib/plant-health-status";
 import { plantCommonName } from "@/lib/plant-display";
 import { speciesDetailLabel, userProvidedSpeciesFromPlant } from "@/lib/plant-detail-recovery-presentation";
 import { speciesLearningStateFromAnalysis } from "@/lib/species-learning";
@@ -32,7 +32,7 @@ export function PlantStatusSection({
   const speciesLabel = speciesDetailLabel({ fallbackName: plantCommonName(plant), speciesLearningState, userProvidedSpecies });
   const commonName = speciesLabel.labelKey ? t(speciesLabel.labelKey) : speciesLabel.labelText ?? "";
   const healthStatus = derivePlantHealthStatus({ plant, analysis: healthAnalysis ?? analysis, milestones, followUps, careActionState });
-  const message = careActionState && (careActionState.isActionable || careActionState.status === "upcoming" || careActionState.status === "completed") ? t(careActionState.detailMessageKey, careActionState.detailMessageParams) : hasActiveQuestion ? t("plantAnalysis.needsOneFact") : t(healthStatus.messageKey);
+  const message = careActionState && showCareMessage(healthStatus.status, careActionState) ? t(careActionState.detailMessageKey, careActionState.detailMessageParams) : hasActiveQuestion ? t("plantAnalysis.needsOneFact") : t(healthStatus.messageKey);
 
   return (
     <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-5 shadow-soft">

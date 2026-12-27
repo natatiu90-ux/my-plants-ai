@@ -189,3 +189,15 @@ export function effectivePhotoFollowUps(plant: Plant, stored: PlantFollowUp[], a
   }
   return [...(active ? [active] : []), ...completed];
 }
+
+export function photoTaskCopy(reason: PlantFollowUpReason | undefined, locale: "en" | "ru", days: number) {
+  const ru = locale === "ru";
+  const title = reason === "stable" ? (ru ? "Плановая проверка" : "Routine check")
+    : reason === "species_uncertain" ? (ru ? "Уточнение вида" : "Species identification")
+    : reason === "after_repotting" ? (ru ? "После пересадки" : "After repotting")
+    : reason === "after_pruning" ? (ru ? "После обрезки" : "After pruning")
+    : (ru ? "Восстановление" : "Recovery");
+  const timing = days <= 0 ? (ru ? "Сегодня добавь новое фото" : "Add a new photo today")
+    : ru ? `Добавь новое фото через ${days} дн.` : `Add a new photo in ${days} day${days === 1 ? "" : "s"}`;
+  return { title, timing };
+}

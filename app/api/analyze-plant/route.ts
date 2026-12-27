@@ -1257,6 +1257,7 @@ export async function POST(request: Request) {
           "Before returning, silently self-check: no invisible claims, species-appropriate terminology, no overstated certainty, concrete actions, no generic filler, no repeated advice. Rewrite any weak section before returning JSON.",
           `User locale: ${locale}. Photo types in order: ${photoTypes.join(", ") || "unknown"}. Photo sources in order: ${photoSources.join(", ") || "unknown"}.`,
           `Analysis mode: ${analysisMode}.`,
+          "When visualEvidencePolicy is dated, qualify observations as from the earlier photo. Do not claim current condition or moisture from it.",
           isInitialAddFast
             ? "Initial add fast rule: this is the first onboarding analysis before the plant is saved. Return only compact primitive fields. Do not write primary action prose, timeframe prose, status reason prose, summary prose, recommendation prose, species education, full reasoning, alternative causes, multiple hypotheses, impact metadata, or detailed what-not-to-do advice. Choose primaryActionId, actionTimeframeId, and statusReasonCode carefully; the app will localize obvious text from those IDs. Use free text only for species/common names and up to 2 meaningful visibleObservations from the photo. Include a compact visualEvidenceSnapshot for later enrichment. Keep the full response ideally under 900 tokens."
             : isPlantCheckin

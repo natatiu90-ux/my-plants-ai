@@ -1,3 +1,4 @@
+import { visualPolicy } from "./recommendation-refresh";
 import { isDueCareActionState } from "./plant-action-eligibility";
 import { classifyPlantCheckinResult, followUpIsDue } from "./plant-follow-ups";
 import { isNormalPigmentationObservation } from "./plant-visual-evidence";
@@ -230,10 +231,12 @@ export function derivePlantHealthStatus(input: {
   milestones?: PlantMilestone[];
   followUps?: PlantFollowUp[];
 }): DerivedPlantHealthStatus {
-  const { plant, analysis, careActionState, milestones = [], followUps = [] } = input;
-  const aiStatus = rawPlantStatus(analysis);
+  const { plant, careActionState, milestones = [], followUps = [] } = input;
   const recoveryContext =
     hasActiveRecoveryFollowUp(followUps) || hasRecentRecoveryMilestone(milestones, input.now);
+  const policy = visualPolicy(input.analysis, input.now, recoveryContext);
+  const analysis = policy === "history" || policy === "stale" ? undefined : input.analysis;
+  const aiStatus = rawPlantStatus(analysis);
 
   if (careActionState?.isActionable && careActionState.status === "due") {
     if (careActionState.actionType === "water") {
@@ -303,4 +306,8 @@ export function derivePlantHealthStatus(input: {
 // A health badge can remain during recovery even when nothing is due today.
 export function plantNeedsAttentionToday(care: DerivedCareActionState | undefined, health: PlantHealthStatus | undefined, followUps: PlantFollowUp[], now = new Date()) {
   return Boolean(care && isDueCareActionState(care)) || health === "action_needed" || followUps.some((followUp) => followUpIsDue(followUp, now));
+}
+
+export function showCareMessage(health: PlantHealthStatus, care?: DerivedCareActionState | null) {
+  return Boolean(care && (care.isActionable || (health === "healthy" && (care.status === "upcoming" || care.status === "completed"))));
 }

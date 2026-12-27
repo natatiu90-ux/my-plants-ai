@@ -22,9 +22,10 @@ import { compareMilestonesNewestFirst } from "@/lib/milestone-dates";
 import { logNavigationEvent, startNavigationLog } from "@/lib/navigation-performance";
 import { PhotoStorageRepository } from "@/lib/photo-storage";
 import { recommendationSpeciesContextFromPlant } from "@/lib/plant-detail-recovery-presentation";
-import { classifyPlantCheckinResult, isDerivedPhotoFollowUp, followUpIsDue, followUpResultLabelKey, progressReviewMode } from "@/lib/plant-follow-ups";
+import { currentSoil } from "@/lib/current-soil";
+import { photoTaskCopy, classifyPlantCheckinResult, isDerivedPhotoFollowUp, followUpIsDue, followUpResultLabelKey, progressReviewMode } from "@/lib/plant-follow-ups";
 import { nextPostCreationClarificationStep } from "@/lib/post-creation-clarifications";
-import { buildRecommendationContextSnapshot, changedContextSince, impactLabelKey, shouldAutoRequestRecommendation, canRefreshFromSavedEvidence, isVisualEvidenceStale, reasonTypeFromChangedContext, sourceAnalysisAgeDays, type RecommendationChangedContext, type RecommendationContextSnapshot } from "@/lib/recommendation-refresh";
+import { buildRecommendationContextSnapshot, changedContextSince, impactLabelKey, shouldAutoRequestRecommendation, canRefreshFromSavedEvidence, visualPolicy, reasonTypeFromChangedContext, sourceAnalysisAgeDays, type RecommendationChangedContext, type RecommendationContextSnapshot } from "@/lib/recommendation-refresh";
 import { canAutoRefreshRecommendations, recommendationRefreshReducer, recommendationRefreshStateForPlant, type RecommendationRefreshStatus } from "@/lib/recommendation-refresh-state";
 import { RECOMMENDATION_PROMPT_VERSION, RECOMMENDATION_VERSION } from "@/lib/recommendation-version";
 import { soilCheckResultFromClarificationAnswer } from "@/lib/soil-check-completion";
@@ -430,7 +431,10 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const { addMilestone, addPlantPhotos, completePhotoFollowUp, completeSoilCheck, deletePlant, ensureFullPhotoUrl, getAllPlantFollowUps, getCoverPhoto, getCurrentRecommendationRevision, getLatestCompletedFollowUp, getPlant, getPlantAnalysis, getPlantAnalyses, getPlantCareEvents, getPlantFollowUps, getPlantHypothesisResolutions, getPlantMilestones, getPlantPhotos, homes, recordSoilChecked, resolvePlantHypothesis, rooms, saveBaselineHistory, savePlantAnalysis, saveRecommendationRevision, secondaryDataReady, secondaryDataStatus, secondaryLoadState, updateRoom, waterPlant } =
     usePlantStore();
   const { locale } = useI18n();
-  const plant = getPlant(plantId);
+  const { plant, resolutions: hypothesisResolutions } = useMemo(
+    () => currentSoil(getPlant(plantId), getPlantCareEvents(plantId), getPlantHypothesisResolutions(plantId)),
+    [getPlant, getPlantCareEvents, getPlantHypothesisResolutions, plantId]
+  );
   const analysis = getPlantAnalysis(plantId);
   const analyses = useMemo(() => getPlantAnalyses(plantId), [getPlantAnalyses, plantId]);
   const currentRecommendationRevision = getCurrentRecommendationRevision(plantId);
@@ -444,7 +448,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const allFollowUps = useMemo(() => getAllPlantFollowUps(plantId), [getAllPlantFollowUps, plantId]);
   const activePhotoFollowUp = followUps.find((followUp) => followUp.taskType === "add_photo");
   const completedPhotoFollowUp = getLatestCompletedFollowUp(plantId);
-  const hypothesisResolutions = getPlantHypothesisResolutions(plantId);
+
   const careEvents = getPlantCareEvents(plantId);
   const analysisContext = useMemo(
     () =>
@@ -460,7 +464,9 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         : { latestAnalysis: analysis, meaningfulAnalysis: analysis, recoveryContext: false, hiddenReason: "no_analysis" as const },
     [allFollowUps, analyses, analysis, hypothesisResolutions, milestones, plant, secondaryDataReady]
   );
-  const displayAnalysis = analysisWithRecommendationRevision(analysisContext.meaningfulAnalysis, currentRecommendationRevision);
+  const visualSource = analysisContext.meaningfulAnalysis ?? analysis;
+  const evidencePolicy = visualPolicy(visualSource, new Date(), analysisContext.recoveryContext);
+  const displayAnalysis = evidencePolicy === "history" || evidencePolicy === "stale" ? undefined : analysisWithRecommendationRevision(analysisContext.meaningfulAnalysis, currentRecommendationRevision);
   const plantDebugEnabled = searchParams.get("plantDebug") === "1";
   const historyTimeline = useMemo(
     () =>
@@ -753,6 +759,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const activeRecommendationContextSnapshot = recommendationContextSnapshot!;
   const recommendationsAreStale = shouldAutoRequestRecommendation({
     analysis: analysisContext.meaningfulAnalysis ?? analysis, currentRevision: currentRecommendationRevision, snapshot: activeRecommendationContextSnapshot,
+    recovery: analysisContext.recoveryContext,
     skipInitialEnrichment: analysis?.rawResult?.analysisMode === "plant_checkin"
   });
   const { updatedAt: _plantUpdatedAt, nextCheckAt: _nextCheckAt, ...refreshPlantFacts } = activeRecommendationContextSnapshot.plant;
@@ -775,8 +782,10 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     photoAssessment.status === "saving_checkin" ||
     photoAssessment.status === "evaluating_update" ||
     photoAssessment.status === "updating_recommendations";
-  const visualEvidenceAge = sourceAnalysisAgeDays(analysis);
-  const visualEvidenceIsStale = isVisualEvidenceStale(analysis);
+  const visualEvidenceAge = sourceAnalysisAgeDays(visualSource);
+  const visualEvidenceIsStale = evidencePolicy !== "fresh";
+  const photoTask = photoTaskCopy(activePhotoFollowUp?.reason ?? completedPhotoFollowUp?.reason, locale,
+    activePhotoFollowUp && !followUpIsDue(activePhotoFollowUp) ? Math.max(1, daysUntilDate(activePhotoFollowUp.dueAt)) : 0);
 
   const completeWatering = async () => {
     if (isCompletingAction) {
@@ -1025,6 +1034,12 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           decision: evaluation.decision,
           meaningfulChangeReasons: evaluation.meaningfulChangeReasons
         });
+        if (evaluation.decision === "insufficient_data") {
+          setPhotoAssessment({ status: "completed_no_change", message: locale === "ru"
+            ? "Не удалось надёжно сравнить фото. Сними растение с того же ракурса при похожем освещении."
+            : "The photos are hard to compare. Try the same angle and similar lighting.", changes: [] });
+          return;
+        }
         if (evaluation.decision === "refresh_required") {
           setPhotoAssessment({ status: "updating_recommendations" });
           const refreshResult = await updateRecommendations({
@@ -1098,6 +1113,12 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         decision: evaluation.decision,
         meaningfulChangeReasons: evaluation.meaningfulChangeReasons
       });
+      if (evaluation.decision === "insufficient_data") {
+        setPhotoAssessment({ status: "completed_no_change", message: locale === "ru"
+          ? "Не удалось надёжно сравнить фото. Сними растение с того же ракурса при похожем освещении."
+          : "The photos are hard to compare. Try the same angle and similar lighting.", changes: [] });
+        return;
+      }
       if (evaluation.decision === "refresh_required") {
         setPhotoAssessment({ status: "updating_recommendations" });
         const refreshResult = await updateRecommendations({
@@ -1161,7 +1182,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     const sourceAnalysis = input.sourceAnalysis ?? analysisContext.meaningfulAnalysis ?? analysis;
     const sourceContextSnapshot = input.contextSnapshot ?? activeRecommendationContextSnapshot;
     const photosForAnalysis = input.photosForAnalysis ?? mergePhotosForRecommendationRefresh({ coverPhoto, currentPhotos: photos });
-    if ((recommendationRefreshAbortRef.current && !input.restartIfLoading) || !sourceAnalysis) {
+    if ((recommendationRefreshAbortRef.current && !input.restartIfLoading) || !sourceAnalysis || ["history", "stale"].includes(visualPolicy(sourceAnalysis, new Date(), analysisContext.recoveryContext))) {
       return "skipped";
     }
 
@@ -1269,6 +1290,8 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       formData.append(
         "previousAnalysis",
         JSON.stringify({
+          visualEvidenceAgeDays: sourceAnalysisAgeDays(sourceAnalysis),
+          visualEvidencePolicy: visualPolicy(sourceAnalysis, new Date(), analysisContext.recoveryContext),
           ...compactPreviousRecommendation(sourceAnalysis.id === displayAnalysis?.id ? displayAnalysis : sourceAnalysis, {
             previousContextSnapshot: currentRecommendationRevision?.contextSnapshot,
             changedContext: effectiveChangedContext,
@@ -1522,13 +1545,11 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       ) : null}
       {activePhotoFollowUp || completedPhotoFollowUp ? (
         <section className="mt-4 rounded-[24px] bg-white/80 p-4 shadow-soft">
-          <p className="text-xs font-bold uppercase text-[#78906c]">{t("followUps.title")}</p>
+          <p className="text-xs font-bold uppercase text-[#78906c]">{photoTask.title}</p>
           {activePhotoFollowUp ? (
             <>
               <p className="mt-1 text-sm font-extrabold leading-5 text-[#3f5f37]">
-                {followUpIsDue(activePhotoFollowUp)
-                  ? t("followUps.dueTitle")
-                  : t("followUps.scheduledTitle").replace("{days}", String(Math.max(1, daysUntilDate(activePhotoFollowUp.dueAt))))}
+                {photoTask.timing}
               </p>
               <p className="mt-1 text-sm font-bold leading-5 text-[#6f665d]">{t(`followUps.reason.${activePhotoFollowUp.reason}` as never)}</p>
               <button
@@ -1582,7 +1603,9 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       {visualEvidenceIsStale && visualEvidenceAge != null ? (
         <section className="mt-4 rounded-[24px] bg-white/75 p-4 shadow-soft">
           <p className="text-sm font-extrabold leading-5 text-ink">{t("plantAnalysis.visualEvidenceOldTitle")}</p>
-          <p className="mt-1 text-sm font-bold leading-5 text-[#7a7166]">{t("plantAnalysis.visualEvidenceOldBody").replace("{days}", String(visualEvidenceAge))}</p>
+          <p className="mt-1 text-sm font-bold leading-5 text-[#7a7166]">{evidencePolicy === "dated" ? t("plantAnalysis.visualEvidenceOldBody").replace("{days}", String(visualEvidenceAge))
+            : locale === "ru" ? `Фотоанализ сделан ${visualEvidenceAge} дн. назад. Добавь новое фото для оценки текущего состояния.`
+            : `The photo review is ${visualEvidenceAge} days old. Add a new photo to assess the plant now.`}</p>
         </section>
       ) : null}
       <button
@@ -1664,6 +1687,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       ) : null}
       {sheet === "add_event" ? (
         <MilestoneEditor
+          onCheckSoil={() => setSheet("check_soil")}
           onCancel={() => setSheet(null)}
           onSave={async (input) => {
             await addMilestone(plant.id, input);

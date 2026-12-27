@@ -540,8 +540,9 @@ export function shouldAutoRequestRecommendation(input: {
   currentRevision?: PlantRecommendationRevision;
   snapshot: RecommendationContextSnapshot;
   skipInitialEnrichment?: boolean;
+  now?: Date; recovery?: boolean;
 }) {
-  if (!input.analysis) return false;
+  if (!input.analysis || ["stale", "history"].includes(visualPolicy(input.analysis, input.now, input.recovery))) return false;
   const revision = input.currentRevision;
   if (!revision && !input.skipInitialEnrichment && shouldEnrichInitialAnalysis(input.analysis)) return true;
   const baseline = input.analysis.rawResult?.recommendationContextBaseline;
@@ -558,10 +559,17 @@ export function shouldAutoRequestRecommendation(input: {
   return Object.values(home).some(Boolean) || Object.values(change.room).some(Boolean) ||
     Object.values(change.plant).some(Boolean) || significantHistory;
 }
-export function canRefreshFromSavedEvidence(analysis?: PlantAnalysisRecord, speciesChanged = false) {
-  if (!analysis || speciesChanged) return false;
+export function canRefreshFromSavedEvidence(analysis?: PlantAnalysisRecord, speciesChanged = false, now = new Date(), recovery = false) {
+  if (!analysis || speciesChanged || ["stale", "history"].includes(visualPolicy(analysis, now, recovery))) return false;
   const raw = analysis.rawResult;
   return Boolean(raw && (raw.visualEvidenceSnapshot || raw.visibleObservations?.length) &&
     (raw.confidence ?? 0) >= 0.75 &&
     (raw.plantStatus === "healthy" || raw.plantStatus === "watch" || raw.plantStatus === "adapting"));
+}
+
+export function visualPolicy(analysis?: PlantAnalysisRecord, now = new Date(), recovery = false) {
+  const age = sourceAnalysisAgeDays(analysis, now);
+  if (age == null || age >= 90) return "history";
+  if (age >= (recovery ? 14 : 30)) return "stale";
+  return age >= (recovery ? 8 : 15) ? "dated" : "fresh";
 }

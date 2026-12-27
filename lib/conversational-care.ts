@@ -1,3 +1,4 @@
+import { toDateKey } from "./date-format";
 import { visualConcerns } from "./plant-visual-evidence";
 import type { Locale } from "@/i18n/dictionaries";
 import type { Plant, PlantAnalysisRecord, PlantHypothesis, PlantHypothesisResolution, PlantHypothesisStatus, PlantMilestone } from "@/types/plant";
@@ -154,12 +155,13 @@ function questionFromHypothesis(
   return question && options.length ? { hypothesis: item.type, question, reason, options } : null;
 }
 
-function selectQuestion(analysis: PlantAnalysisRecord, resolutions: PlantHypothesisResolution[], locale: Locale) {
+function selectQuestion(analysis: PlantAnalysisRecord, resolutions: PlantHypothesisResolution[], locale: Locale, wateredToday: boolean) {
   const raw = analysis.rawResult;
   const rawQuestions = ((raw?.clarificationQuestions ?? []) as RawClarificationQuestion[]).map((item) => questionFromRawQuestion(item, locale)).filter((item): item is ConversationalCareQuestion => Boolean(item));
   const hypothesisQuestions = ((raw?.hypotheses ?? []) as RawHypothesis[]).map((item) => questionFromHypothesis(item, locale)).filter((item): item is ConversationalCareQuestion => Boolean(item));
 
   return [...rawQuestions, ...hypothesisQuestions]
+    .filter((question) => !wateredToday || question.hypothesis !== "soil_condition")
     .filter((question) => !resolutionFor(resolutions, question.hypothesis))
     .sort((a, b) => questionPriority(b.hypothesis) - questionPriority(a.hypothesis))[0] ?? null;
 }
@@ -239,7 +241,7 @@ export function deriveConversationalCareState(input: {
   const visualConcern = hasMeaningfulConcern(raw);
   const status = raw?.plantStatus;
   const urgency = raw?.urgency;
-  const question = selectQuestion(analysis, input.hypothesisResolutions, locale);
+  const question = selectQuestion(analysis, input.hypothesisResolutions, locale, input.plant.lastWateredAt === toDateKey(new Date()));
   const unknownWithConcern = speciesIsUnknown(analysis) && visualConcern;
   const enabled =
     status === "needs_attention" ||

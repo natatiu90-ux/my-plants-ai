@@ -78,7 +78,7 @@ export function evaluateRecommendationUpdate(input: {
 
   // A poor comparison is not new visual evidence. An independently urgent
   // finding can still justify new local recommendations, not a second AI call.
-  if (comparison?.reliableComparison === false) {
+  if (comparison?.reliableComparison === false || checkinResult === "unclear") {
     const independentUrgent = checkinStatus === "action_needed" && checkinUrgency === "today" &&
       checkinAction !== "take_photo" && Boolean(raw?.visibleObservations?.length) &&
       Boolean(raw?.careRightNow?.length);
