@@ -11,7 +11,7 @@ export function AttentionBanner({count,total,sources,onRetry}: {
   sources: SecondaryLoadState;
   onRetry: () => void;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const ru = locale === "ru";
   // Only dependencies of homeRow affect the completeness of today's list.
   const missing = [
