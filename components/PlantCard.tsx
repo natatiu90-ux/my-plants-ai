@@ -55,14 +55,14 @@ export function PlantCard({row,coverPhotoUrl}: {row: HomeRow; coverPhotoUrl: str
           <PhotoImage src={coverPhotoUrl} onLoad={() => logNavigationEvent("detail", plant.id, "cover_thumbnail_ready")}
             alt="" className="h-full w-full object-cover" />
           <div className="absolute inset-x-0 bottom-0 h-[60px] bg-gradient-to-b from-transparent to-[#fffefa]" />
-          <span className={`absolute bottom-3.5 left-4 rounded-full px-3 py-1.5 text-[12.5px] font-extrabold leading-4 shadow-sm ${tone}`}>{badge}</span>
+          <span className={`absolute bottom-3.5 left-4 rounded-full px-3 py-1.5 text-[13px] font-extrabold leading-[18px] shadow-sm ${tone}`}>{badge}</span>
         </div>
         <div className="px-4 pb-3 pt-3">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="min-w-0 font-rounded text-2xl font-extrabold leading-tight text-ink [overflow-wrap:anywhere]">{name}</h2>
-            {species && species !== name && <span className="max-w-[46%] truncate text-sm font-semibold text-[#686659]" title={species}>{species}</span>}
+            <h2 className="min-w-0 font-rounded text-[22px] font-extrabold leading-7 text-ink [overflow-wrap:anywhere]">{name}</h2>
+            {species && species !== name && <span className="max-w-[46%] truncate text-sm font-medium text-[#676157]" title={species}>{species}</span>}
           </div>
-          <p className="mt-2 text-[15px] font-semibold leading-[22px] text-[#494a42]">{explanation}</p>
+          <p className="mt-2 text-[15px] font-medium leading-[22px] text-[#494a42]">{explanation}</p>
           {!tasks.length && nextDate && <p className="mt-3 border-t border-[#ebe8df] pt-3 text-sm font-bold text-[#235e43]">
             {nextPhoto ? labels.add_photo : labels.check_soil} {formatRelativeDate(nextDate,locale,"")}
           </p>}

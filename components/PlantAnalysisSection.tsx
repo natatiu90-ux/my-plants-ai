@@ -608,7 +608,7 @@ export function PlantAnalysisSection({
     return (
       <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-1">
-          <h2 className="font-rounded text-xl font-extrabold text-ink [overflow-wrap:anywhere]">{t("plantAnalysis.recoveryTitle")}</h2>
+          <h2 className="font-rounded text-xl font-extrabold leading-[26px] text-ink [overflow-wrap:anywhere]">{t("plantAnalysis.recoveryTitle")}</h2>
           {recommendationRefreshState?.status === "loading" ? (
             <span className="rounded-full bg-[#eef5e8] px-3 py-1 text-xs font-extrabold text-[#4f6946]">{userProvidedSpecies ? t("plantAnalysis.userSpeciesRefreshLoading") : t("plantAnalysis.refreshingInline")}</span>
           ) : null}
@@ -760,7 +760,7 @@ export function PlantAnalysisSection({
   return (
     <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-1">
-        <h2 className="font-rounded text-xl font-extrabold text-ink [overflow-wrap:anywhere]">{t("plantAnalysis.title")}</h2>
+        <h2 className="font-rounded text-xl font-extrabold leading-[26px] text-ink [overflow-wrap:anywhere]">{t("plantAnalysis.title")}</h2>
         {recommendationRefreshState?.status === "loading" ? (
           <span className="rounded-full bg-[#eef5e8] px-3 py-1 text-xs font-extrabold text-[#4f6946]">{userProvidedSpecies ? t("plantAnalysis.userSpeciesRefreshLoading") : t("plantAnalysis.refreshingInline")}</span>
         ) : null}

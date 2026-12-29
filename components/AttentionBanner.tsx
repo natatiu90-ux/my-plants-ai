@@ -24,7 +24,7 @@ export function AttentionBanner({count,total,sources,onRetry}: {
   return (
     <section className="px-5 pt-5" role="status">
       <div className={`min-h-[54px] rounded-[18px] px-[18px] py-3 text-[15px] font-extrabold ${total || partial ? "bg-[#fff0d4] text-[#775319]" : "bg-[#e0f0df] text-[#235e43]"}`}>
-        <div className="flex min-h-[30px] items-center gap-2">
+        <div className="flex min-h-[30px] items-center gap-2 font-bold leading-[22px]">
           {!total && !partial && <Check size={18} aria-hidden />}
           {partial && !total ? (ru ? "Не все дела загрузились" : "Some tasks may be missing") : summaryText(total,count,ru)}
         </div>

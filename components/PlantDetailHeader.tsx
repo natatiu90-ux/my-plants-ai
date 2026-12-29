@@ -29,7 +29,7 @@ export function PlantDetailHeader({
       >
         <ArrowLeft aria-hidden="true" size={20} />
       </Link>
-      <h1 className="max-w-[230px] truncate text-center font-rounded text-[24px] font-black leading-none text-ink">
+      <h1 className="max-w-[230px] truncate text-center font-rounded text-[22px] font-black leading-7 text-ink">
         {title}
       </h1>
       <button

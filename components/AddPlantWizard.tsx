@@ -1595,7 +1595,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           >
             <ArrowLeft aria-hidden="true" size={20} />
           </button>
-          <h1 id="add-plant-title" className="text-center font-rounded text-[22px] font-black leading-tight text-ink">{t("addPlant.title")}</h1>
+          <h1 id="add-plant-title" className="text-center font-rounded text-[22px] font-black leading-7 text-ink">{t("addPlant.title")}</h1>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4">
           {isPlantSaveDebugEnabled && step === "confirm" ? (
@@ -1661,8 +1661,8 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             </div>
           ) : step === "confirm" ? (
             <div className="pt-3">
-              <h3 className="font-rounded text-[30px] font-black leading-tight text-ink">{confirmationTitle}</h3>
-              {displayScientificName ? <p className="mt-1 text-sm italic leading-5 text-[#8e867b]">{displayScientificName}</p> : null}
+              <h3 className="font-rounded text-[28px] font-black leading-9 text-ink">{confirmationTitle}</h3>
+              {displayScientificName ? <p className="mt-1 text-sm font-medium leading-5 text-[#676157]">{displayScientificName}</p> : null}
 
               {rescueEntryActive ? (
                 <div className="mt-4 rounded-[22px] bg-[#fff8e8] p-4">
@@ -1678,11 +1678,11 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
               ) : null}
               {confirmationPresentation.showConditionSummary && (!uncertain || analysis?.condition === "needs_attention" || analysis?.condition === "check_soon") ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] px-4 py-3">
                 <p className="font-rounded text-lg font-extrabold text-[#2d7a4f]">{conditionSummary.title}</p>
-                <p className="mt-1 line-clamp-3 text-sm font-bold leading-5 text-[#5f594f]">{observation || conditionSummary.text}</p>
+                <p className="mt-1 line-clamp-3 text-[15px] font-medium leading-[22px] text-[#5f594f]">{observation || conditionSummary.text}</p>
               </div> : null}
               <div className="mt-4 grid gap-2">
                 <div className="rounded-[20px] bg-white/70 min-h-[72px] px-4 py-3">
-                  <p className="text-xs font-bold uppercase text-[#a09a90]">{t("addPlant.nickname")}</p>
+                  <p className="text-[13px] font-bold leading-[18px] text-[#676157]">{t("addPlant.nickname")}</p>
                   {isEditingNickname ? (
                     <div className="mt-2">
                       <input
@@ -1720,7 +1720,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                     </div>
                   ) : (
                     <div className="mt-1 flex items-center justify-between gap-3">
-                      <p className="font-rounded text-xl font-extrabold text-[#3f3b35]">{homeName}</p>
+                      <p className="text-[17px] font-bold leading-6 text-[#3f3b35]">{homeName}</p>
                       <button type="button" onClick={startNicknameEdit} className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
                         {t("addPlant.rename")}
                       </button>
@@ -1731,9 +1731,9 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   <p className="rounded-[18px] bg-white/70 p-3 text-sm font-bold leading-5 text-[#6f675d]">{t("addPlant.firstHomeHint")}</p>
                 ) : null}
                 <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 min-h-[72px] px-4 py-3 text-left">
-                  <p className="text-xs font-bold uppercase text-[#a09a90]">{t("homeContext.home")}</p>
+                  <p className="text-[13px] font-bold leading-[18px] text-[#676157]">{t("homeContext.home")}</p>
                   <div className="mt-1 flex items-center justify-between gap-3">
-                    <p className="text-[18px] font-extrabold leading-6 text-[#3f3b35]">{selectedHomeName}</p>
+                    <p className="text-[17px] font-bold leading-6 text-[#3f3b35]">{selectedHomeName}</p>
                     <span className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
                       {homeId ? t("addPlant.change") : t("addPlant.select")}
                     </span>
@@ -1741,9 +1741,9 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   {!homeId ? <p className="mt-2 text-[13px] font-medium leading-5 text-[#7a7166]">{t("homeContext.weatherHint")}</p> : null}
                 </button>
                 <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 min-h-[72px] px-4 py-3 text-left">
-                  <p className="text-xs font-bold uppercase text-[#a09a90]">{locale === "ru" ? "Комната и место" : "Room and spot"}</p>
+                  <p className="text-[13px] font-bold leading-[18px] text-[#676157]">{locale === "ru" ? "Комната и место" : "Room and spot"}</p>
                   <div className="mt-1 flex items-center justify-between gap-3">
-                    <p className="min-w-0 break-words text-[17px] font-extrabold leading-6 text-[#3f3b35]">{locationText}</p>
+                    <p className="min-w-0 break-words text-[17px] font-bold leading-6 text-[#3f3b35]">{locationText}</p>
                     <span className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
                       {roomId || roomKey ? t("addPlant.change") : t("addPlant.select")}
                     </span>

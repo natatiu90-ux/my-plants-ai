@@ -50,7 +50,7 @@ export function CareSummary({ plant }: { plant: Plant }) {
 
   return (
     <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
-      <h2 className="mb-3 px-1 font-rounded text-xl font-extrabold text-ink">{t("plantDetail.careAndConditions")}</h2>
+      <h2 className="mb-3 px-1 font-rounded text-xl font-extrabold leading-[26px] text-ink">{t("plantDetail.careAndConditions")}</h2>
       <div className="grid gap-2">
         {rows.map((row) => (
           <CareInfoRow key={row.label} {...row} />

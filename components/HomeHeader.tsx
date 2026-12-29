@@ -11,7 +11,7 @@ export function HomeHeader() {
     <header className="px-5 pt-10">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="font-rounded text-[38px] font-black leading-none tracking-normal text-ink">
+          <h1 className="font-rounded text-[34px] font-black leading-10 tracking-normal text-ink">
             {t("home.title")}
           </h1>
         </div>

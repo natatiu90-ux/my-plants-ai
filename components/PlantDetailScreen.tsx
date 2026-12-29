@@ -1488,7 +1488,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       {baselineQuestion ? (
         <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
           <p className="text-xs font-bold uppercase text-[#a09a90]">{baselineQuestion === "watering" ? t("baseline.welcome") : t("baseline.thanks")}</p>
-          <h2 className="mt-1 font-rounded text-xl font-extrabold text-ink">
+          <h2 className="mt-1 font-rounded text-xl font-extrabold leading-[26px] text-ink">
             {baselineQuestion === "watering"
               ? t("baseline.lastWateringQuestion")
               : baselineQuestion === "repotting"
@@ -1564,7 +1564,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       ) : null}
       {row && activePhotoFollowUp && activePhotoFollowUp.reason !== "stable" && (
         <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
-          <h2 className="font-rounded text-xl font-extrabold text-ink">
+          <h2 className="font-rounded text-xl font-extrabold leading-[26px] text-ink">
             {activePhotoFollowUp.reason==="after_repotting" ? (locale==="ru"?"Адаптация":"Adaptation") : photoTask.title}
           </h2>
           <div className={`mt-3 rounded-[20px] p-4 text-sm font-semibold leading-5 ${activePhotoFollowUp.reason==="recovery_monitoring"?"bg-[#eeeff9] text-[#414d8b]":"bg-[#edf4e9] text-[#365d3d]"}`}>
@@ -1574,7 +1574,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         </section>
       )}
       {row && !displayAnalysis && visualEvidenceAge == null && <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
-        <h2 className="font-rounded text-xl font-extrabold">{t("plantAnalysis.title")}</h2>
+        <h2 className="font-rounded text-xl font-extrabold leading-[26px]">{t("plantAnalysis.title")}</h2>
         <p className="mt-2">{locale==="ru"?"Для оценки состояния добавь свежее фото в разделе «Фото».":"Add a recent photo in Photos to assess the plant."}</p>
       </section>}
       <PlantAnalysisSection
