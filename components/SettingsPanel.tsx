@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowLeft, UserRound } from "lucide-react";
+import { ArrowLeft, Clock, UserRound } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePlantStore } from "@/data/PlantStore";
 import { supabase } from "@/lib/supabase/client";
@@ -212,6 +212,20 @@ export function SettingsPanel() {
     }
   };
 
+  const timeRow = (label: string, value: string, setValue: (time: string) => void) => (
+    <label className="flex min-h-[52px] items-center justify-between gap-2 rounded-[18px] bg-white/90 px-3 py-1 text-[15px] font-bold leading-[22px]">
+      <span className="min-w-0">{label}</span>
+      <span className="relative flex h-11 w-[82px] shrink-0 items-center justify-end text-base font-extrabold tabular-nums text-[#2d774f] focus-within:w-[132px]">
+        <input type="time" value={value} onChange={event=>setValue(event.target.value)} onBlur={()=>void saveNotificationSettings()}
+          className="peer absolute inset-0 h-full cursor-pointer bg-transparent text-right opacity-0 focus:opacity-100" />
+        <span aria-hidden="true" className="pointer-events-none inline-flex items-center gap-2 peer-focus:invisible">
+          {value.slice(0, 5) || "--:--"}
+          <Clock size={16} className="text-ink" />
+        </span>
+      </span>
+    </label>
+  );
+
   return (
     <main className="mx-auto min-h-screen w-full max-w-[430px] bg-cream px-5 pb-10 pt-12">
       <div className="mb-7 flex items-center justify-between">
@@ -329,19 +343,17 @@ export function SettingsPanel() {
           </button>}
         </div>
         {loaded && notificationsEnabled && <>
-          <div className="mt-4 grid gap-2 rounded-[28px] bg-[#fff9f1] p-4 shadow-soft">
-            <h3 className="mb-2 font-rounded text-xl font-black text-ink">{ru?"Когда напоминать":"Reminder schedule"}</h3>
-            {([
-              [t("notifications.preferredTime"),preferredTime,setPreferredTime],
-              [t("notifications.quietStart"),quietHoursStart,setQuietHoursStart],
-              [t("notifications.quietEnd"),quietHoursEnd,setQuietHoursEnd]
-            ] as const).map(([label,value,setValue])=>(
-              <label key={label} className="flex min-h-[52px] items-center justify-between gap-2 rounded-[18px] bg-white/90 px-3 text-[15px] font-bold">
-                {label}
-                <input type="time" value={value} onChange={event=>setValue(event.target.value)} onBlur={()=>void saveNotificationSettings()}
-                  className="min-w-0 max-w-[48%] bg-transparent text-right text-base font-extrabold text-[#2d774f]" />
-              </label>
-            ))}
+          <div className="mt-4 rounded-[28px] bg-[#fff9f1] p-4 shadow-soft">
+            {timeRow(ru ? "Время напоминания" : "Reminder time", preferredTime, setPreferredTime)}
+            <fieldset className="mt-5 min-w-0">
+              <legend className="mb-3 font-rounded text-xl font-extrabold leading-[26px] text-ink">
+                {ru ? "Не беспокоить" : "Do not disturb"}
+              </legend>
+              <div className="grid gap-2">
+                {timeRow(ru ? "Начало" : "Start", quietHoursStart, setQuietHoursStart)}
+                {timeRow(ru ? "Конец" : "End", quietHoursEnd, setQuietHoursEnd)}
+              </div>
+            </fieldset>
           </div>
           {deviceReady && <button type="button" onClick={()=>void sendTest()} disabled={isNotificationSaving}
             className="mt-4 min-h-[52px] w-full rounded-[20px] bg-[#dff2de] px-4 text-[15px] font-extrabold text-[#2d774f]">
