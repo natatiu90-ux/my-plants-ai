@@ -1954,7 +1954,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   setPositionInRoom(original.positionInRoom);
                 }
                 setActivePicker(null);
-              }
+              }}
               className="mt-2 min-h-12 w-full rounded-[18px] px-4 text-sm font-extrabold text-[#777167]"
             >
               {t("plantDetail.cancel")}
