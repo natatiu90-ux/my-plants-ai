@@ -1,12 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PlantTimelineEvent } from "@/lib/plant-timeline";
 import { CareHistoryItem } from "./CareHistoryItem";
 
 export function CareHistory({ events, onAddEvent }: { events: PlantTimelineEvent[]; onAddEvent?: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
@@ -26,7 +28,7 @@ export function CareHistory({ events, onAddEvent }: { events: PlantTimelineEvent
       </div>
       {events.length > 0 ? (
         <ol className="grid gap-3">
-          {events.map((event) => (
+          {(expanded ? events : events.slice(0,3)).map((event) => (
             <CareHistoryItem key={event.id} event={event} />
           ))}
         </ol>
@@ -36,6 +38,10 @@ export function CareHistory({ events, onAddEvent }: { events: PlantTimelineEvent
           <p className="mt-1 text-sm leading-5 text-[#776f64]">{t("plantDetail.storyEmptyDescription")}</p>
         </div>
       )}
+      {events.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+        className="mt-3 min-h-12 w-full rounded-[18px] bg-[#ddf2dc] font-extrabold text-[#256541]">
+        {locale === "ru" ? expanded ? "Свернуть" : "Вся история" : expanded ? "Show less" : "Full history"}
+      </button>}
     </section>
   );
 }

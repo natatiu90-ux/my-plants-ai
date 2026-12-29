@@ -34,7 +34,11 @@ export function homeRow({plant, analysis, milestones, followUps, resolutions}: C
   const priority = !first ? 3 : first === "check_soil" ? 1 : first === "add_photo" ? 2 : 0;
   const due = !first ? nextDate : first === "review" ? toDateKey(now)
     : first === "add_photo" ? photoDate : care.dueAt?.slice(0,10);
-  return {plant, health, tasks, priority, photo, nextDate, nextPhoto,
+  return {plant, health, tasks, priority, photo, nextDate, nextPhoto, care,
+    futurePhoto: photoDate && photoDate > toDateKey(now) ? photoDate : undefined,
+    futureSoil: plant.nextCheckAt && plant.nextCheckAt.slice(0,10) > toDateKey(now) &&
+      plant.careScheduleStatus !== "paused" && !tasks.includes("water") && !tasks.includes("check_soil")
+      ? plant.nextCheckAt.slice(0,10) : undefined,
     orderDate: due || (first ? toDateKey(now) : "9999-12-31")};
 }
 
@@ -50,4 +54,8 @@ export function summaryText(total: number, count: number, ru: boolean) {
   if (!ru) return `Today: ${total} task${total === 1 ? "" : "s"} for ${count} plant${count === 1 ? "" : "s"}`;
   const form = new Intl.PluralRules("ru").select(total);
   return `Сегодня ${total} ${form === "one" ? "дело" : form === "few" ? "дела" : "дел"} для ${count} ${new Intl.PluralRules("ru").select(count) === "one" ? "растения" : "растений"}`;
+}
+
+export function detailAction(row: HomeRow): FeedTask | "remind" | null {
+  return row.tasks[0] ?? (row.futurePhoto && row.nextPhoto ? "remind" : null);
 }
