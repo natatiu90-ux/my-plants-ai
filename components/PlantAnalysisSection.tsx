@@ -742,29 +742,7 @@ export function PlantAnalysisSection({
             <summary className="cursor-pointer text-xs font-bold uppercase text-[#6f8c62]">{t("plantAnalysis.whyThisConclusion")}</summary>
             <div className="mt-4 grid gap-3">
               <p className="rounded-[20px] bg-[#eef5e8] p-4 text-[15px] font-bold leading-6 text-[#355f3d] [overflow-wrap:anywhere]">{view.keyTakeaway}</p>
-              <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
-          <p className="text-xs font-bold uppercase text-[#a09a90]">{locale==="ru"?"Как помочь":"How to help"}</p>
-          <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
-            {view.activeActions.map((action) => (
-              <li key={action}>{action}</li>
-            ))}
-          </ul>
-        </div>
-
-        {view.whatNotToDo.length ? (
-          <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
-            <p className="text-xs font-bold uppercase text-[#a09a90]">{locale==="ru"?"На что обратить внимание":"What to watch for"}</p>
-            <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
-              {view.whatNotToDo.map((action) => (
-                <li key={action}>{action}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {(view.meaningfulObservations.length>0 || view.likelyExplanation) && <details className="rounded-[20px] bg-[#eef5e8] p-4">
-          <summary className="cursor-pointer text-sm font-bold text-[#365d3d]">{t("plantAnalysis.whyThisConclusion")}</summary>
-        {view.meaningfulObservations.length ? (
+              {view.meaningfulObservations.length ? (
                 <ul className="grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
                   {view.meaningfulObservations.map((item) => (
                     <li key={item}>{item}</li>
@@ -811,6 +789,28 @@ export function PlantAnalysisSection({
           <p className="text-[15px] font-bold leading-6 text-[#355f3d] [overflow-wrap:anywhere]">{view.keyTakeaway}</p>
         </div>
 
+        <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
+          <p className="text-xs font-bold uppercase text-[#a09a90]">{locale==="ru"?"Как помочь":"How to help"}</p>
+          <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
+            {view.activeActions.map((action) => (
+              <li key={action}>{action}</li>
+            ))}
+          </ul>
+        </div>
+
+        {view.whatNotToDo.length ? (
+          <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
+            <p className="text-xs font-bold uppercase text-[#a09a90]">{locale==="ru"?"На что обратить внимание":"What to watch for"}</p>
+            <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
+              {view.whatNotToDo.map((action) => (
+                <li key={action}>{action}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {(view.meaningfulObservations.length>0 || view.likelyExplanation) && <details className="rounded-[20px] bg-[#eef5e8] p-4">
+          <summary className="cursor-pointer text-sm font-bold text-[#365d3d]">{t("plantAnalysis.whyThisConclusion")}</summary>
         {view.meaningfulObservations.length ? (
           <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
             <p className="text-xs font-bold uppercase text-[#a09a90]">{t("plantAnalysis.observations")}</p>
