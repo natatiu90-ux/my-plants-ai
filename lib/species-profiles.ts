@@ -1,6 +1,6 @@
 import type { PlantHypothesis } from "@/types/plant";
 
-export type SpeciesProfileId = "monstera_deliciosa" | "cactus_succulent" | "calathea";
+export type SpeciesProfileId = "monstera_deliciosa" | "cactus_succulent" | "calathea" | "croton";
 
 export type SpeciesQuestionGuidance = {
   hypothesis: PlantHypothesis;
@@ -36,6 +36,21 @@ export type SpeciesProfileMatchInput = {
 };
 
 export const speciesCareProfiles: SpeciesCareProfile[] = [
+  {
+    id: "croton", aliases: ["croton", "codiaeum", "кротон", "кодиеум", "кодиэум"],
+    displayName: "Garden croton / Codiaeum variegatum",
+    preferredLight: "Bright filtered light. Check abrupt exposure changes.",
+    wateringPattern: "Check moisture before watering. Avoid standing water.",
+    soil: "Airy, well drained mix.", humidity: "Prefers humid air.",
+    temperature: "Avoid cold drafts.", growthBehavior: "New leaves may change colour.",
+    repotting: "Do not infer transplant stress from the date alone.",
+    commonMistakes: ["treating variegation as damage"],
+    normalBehaviors: ["green, yellow, orange and red leaf markings"],
+    warningSigns: ["new or spreading lesions", "sudden leaf drop", "wilting"],
+    beginnerTips: ["Compare the same leaf in similar light."],
+    commonPests: ["spider mites"], diseaseRisks: ["root stress in saturated soil"],
+    questionGuidance: []
+  },
   {
     id: "monstera_deliciosa",
     aliases: ["monstera deliciosa", "monstera", "swiss cheese plant", "монстера", "монстера деликатесная"],
@@ -92,6 +107,7 @@ export const speciesCareProfiles: SpeciesCareProfile[] = [
       "zz plant",
       "echeveria",
       "haworthia",
+      "хаворт",
       "aloe",
       "кактус",
       "суккулент",

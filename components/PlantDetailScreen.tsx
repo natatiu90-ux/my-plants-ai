@@ -1,5 +1,6 @@
 "use client";
 
+import { careEvidence, visualEvidence } from "@/lib/recommendation-evidence";
 import { retainStep } from "@/lib/analysis-retry";
 import { translated, wrongLanguage } from "@/lib/analysis-locale";
 import { requestPlantAnalysis } from "@/lib/plant-analysis-client";
@@ -882,7 +883,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     const freshRecommendationPhotos: LocalRecommendationPhoto[] = [];
     const followUp = activePhotoFollowUp;
     const isFollowUpAssessment = Boolean(followUp);
-    const comparisonTargetPhotoIds = [coverPhoto?.id, ...photos.slice(0, 3).map((photo) => photo.id)].filter(Boolean) as string[];
+    const comparisonTargetPhotoIds: string[] = [];
     const userProvidedSpeciesContext = recommendationSpeciesContextFromPlant(plant, analysis);
     const previousVisualSnapshot =
       analysis?.rawResult?.visualEvidenceSnapshot && typeof analysis.rawResult.visualEvidenceSnapshot === "object"
@@ -934,6 +935,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           }
           const blob = await previousResponse.blob();
           formData.append("photos", new File([blob], `previous-${previousPhoto.id}.jpg`, { type: blob.type || "image/jpeg" }));
+          comparisonTargetPhotoIds.push(previousPhoto.id);
           formData.append("photoTypes", previousPhoto.type);
           formData.append("photoSources", "comparison_baseline");
           formData.append("clientFileNames", `previous-${previousPhoto.id}.jpg`);
@@ -972,10 +974,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
             createdAt: analysis?.createdAt ?? null
           })
         );
-        formData.append("recentCareEvents", JSON.stringify([...milestones.slice(0, 6), ...careEvents.slice(0, 6)].map((item) => ({
-          type: item.type,
-          date: "eventDate" in item ? item.eventDate : item.createdAt
-        }))));
+      formData.append("recentCareEvents", JSON.stringify(careEvidence(plant, milestones, careEvents, day, careActionState?.actionType ?? undefined, careActionState?.status)));
 
         const response = await requestPlantAnalysis(formData);
         const payload = await response.json().catch(() => null);
@@ -1296,6 +1295,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       }
 
       formData.append("locale", locale);
+      formData.append("recentCareEvents", JSON.stringify(careEvidence(plant, milestones, careEvents, day, careActionState?.actionType ?? undefined, careActionState?.status)));
       formData.append("analysisMode", "recommendation_refresh");
       formData.append("currentCommonName", plant.speciesName ?? "");
       formData.append("currentScientificName", plant.scientificName ?? "");
@@ -1580,7 +1580,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       <PlantAnalysisSection
         healthStatus={derivedHealthStatus?.status}
         key={plant.id}
-        analysis={displayAnalysis}
+              analysis={visualEvidence(displayAnalysis, analysisContext.latestAnalysis)}
         plant={plant}
         milestones={milestones}
         hypothesisResolutions={hypothesisResolutions}
