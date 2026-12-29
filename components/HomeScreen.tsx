@@ -130,7 +130,7 @@ export function HomeScreen() {
   const [homeImportMessage, setHomeImportMessage] = useState<string | null>(null);
   const [isHomeSetupDismissed, setIsHomeSetupDismissed] = useState(false);
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
-  const { getPlantHypothesisResolutions, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, homes, plants: storedPlants, retry, rooms, secondaryDataReady, secondaryDataStatus, status, userId } = usePlantStore();
+  const { getPlantHypothesisResolutions, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, homes, plants: storedPlants, retry, rooms, secondaryDataReady, secondaryLoadState, status, userId } = usePlantStore();
   const unassignedPlants = useMemo(() => storedPlants.filter((plant) => !plant.homeId), [storedPlants]);
   const singleHomePlantCount = homes.length === 1 ? storedPlants.filter((plant) => plant.homeId === homes[0].id).length : 0;
   const shouldPreferUnassignedScope = homes.length === 1 && singleHomePlantCount === 0 && unassignedPlants.length > 0;
@@ -230,7 +230,7 @@ export function HomeScreen() {
           </label>
         </section>
       ) : null}
-      {isReady && plants.length > 0 && secondaryDataReady ? <AttentionBanner count={feed.count} total={feed.total} partial={secondaryDataStatus === "partial_error"} /> : null}
+      {isReady && plants.length > 0 && secondaryDataReady ? <AttentionBanner count={feed.count} total={feed.total} sources={secondaryLoadState} onRetry={() => void retry()} /> : null}
       <div className="pb-[144px]">
         {status === "loading" ? <HomeSkeleton /> : null}
         {status === "error" ? <HomeErrorState onRetry={() => void retry()} /> : null}
