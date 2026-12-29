@@ -14,8 +14,8 @@ import { usePlantStore } from "@/data/PlantStore";
 import { useI18n } from "@/i18n/I18nProvider";
 import { hasUnfinishedAddPlantDraft } from "@/lib/add-plant-draft";
 import { buildLegacyRoomImportGroups, noHomeSelectionId, plantsForHomeScope, resolveSelectedHomeId, shouldOfferExistingHomeImport } from "@/lib/home-room-context";
-import { deriveCareActionState, type DerivedCareActionState } from "@/lib/plant-action-eligibility";
-import { derivePlantHealthStatus, plantNeedsAttentionToday } from "@/lib/plant-health-status";
+import { homeFeed, homeRow } from "@/lib/home-feed";
+import { toDateKey } from "@/lib/date-format";
 import type { HomeContext, Plant } from "@/types/plant";
 
 const homeSetupDismissedKey = "my_plants_home_setup_dismissed_until";
@@ -130,7 +130,7 @@ export function HomeScreen() {
   const [homeImportMessage, setHomeImportMessage] = useState<string | null>(null);
   const [isHomeSetupDismissed, setIsHomeSetupDismissed] = useState(false);
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
-  const { getPlantHypothesisResolutions, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, homes, plants: storedPlants, retry, rooms, secondaryDataReady, status, userId } = usePlantStore();
+  const { getPlantHypothesisResolutions, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, homes, plants: storedPlants, retry, rooms, secondaryDataReady, secondaryDataStatus, status, userId } = usePlantStore();
   const unassignedPlants = useMemo(() => storedPlants.filter((plant) => !plant.homeId), [storedPlants]);
   const singleHomePlantCount = homes.length === 1 ? storedPlants.filter((plant) => plant.homeId === homes[0].id).length : 0;
   const shouldPreferUnassignedScope = homes.length === 1 && singleHomePlantCount === 0 && unassignedPlants.length > 0;
@@ -157,35 +157,24 @@ export function HomeScreen() {
   const scopedPlants = useMemo(() => {
     return plantsForHomeScope(storedPlants, selectedScope);
   }, [selectedScope, storedPlants]);
-  const careActionByPlantId = useMemo(() => {
-    const states = new Map<string, DerivedCareActionState>();
-    scopedPlants.forEach((plant) => {
-      states.set(
-        plant.id,
-        deriveCareActionState(plant, getPlantHypothesisResolutions(plant.id), new Date(), {
-          isCareDataReady: secondaryDataReady, photoFollowUps: getAllPlantFollowUps(plant.id)
-        })
-      );
-    });
-    return states;
-  }, [getPlantHypothesisResolutions, getAllPlantFollowUps, scopedPlants, secondaryDataReady]);
-  const healthByPlantId = useMemo(() => new Map(scopedPlants.map((plant) => [plant.id, derivePlantHealthStatus({ plant, analysis: getPlantAnalysis(plant.id), milestones: getPlantMilestones(plant.id), followUps: getAllPlantFollowUps(plant.id), careActionState: careActionByPlantId.get(plant.id) }).status])), [scopedPlants, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, careActionByPlantId]);
-  const plants = useMemo(() => {
-    const priority = { action_needed: 0, needs_attention: 1, adapting: 2, watch: 3, healthy: 4 };
-    return [...scopedPlants].sort((a, b) => priority[healthByPlantId.get(a.id) ?? "watch"] - priority[healthByPlantId.get(b.id) ?? "watch"]);
-  }, [scopedPlants, healthByPlantId]);
-  const duePlantIds = useMemo(
-    () =>
-      scopedPlants
-        .filter((plant) => {
-          const careAction = careActionByPlantId.get(plant.id);
-          const health = healthByPlantId.get(plant.id);
-          return plantNeedsAttentionToday(careAction, health, getAllPlantFollowUps(plant.id));
-        })
-        .map((plant) => plant.id),
-    [careActionByPlantId, scopedPlants, healthByPlantId, getAllPlantFollowUps]
-  );
-  const attentionCount = duePlantIds.length;
+  const [day, setDay] = useState(() => toDateKey(new Date()));
+  useEffect(() => {
+    const refresh = () => setDay(toDateKey(new Date()));
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const feed = useMemo(() => {
+    const now = new Date(day + "T12:00:00");
+    return homeFeed(secondaryDataReady ? scopedPlants.map(plant => homeRow({
+      plant, analysis: getPlantAnalysis(plant.id), milestones: getPlantMilestones(plant.id),
+      followUps: getAllPlantFollowUps(plant.id), resolutions: getPlantHypothesisResolutions(plant.id)
+    }, now)) : []);
+  }, [day, scopedPlants, secondaryDataReady, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, getPlantHypothesisResolutions]);
+  const plants = scopedPlants;
   const isReady = status === "ready";
   useEffect(() => {
     if (isReady && userId && hasUnfinishedAddPlantDraft(userId)) {
@@ -217,15 +206,6 @@ export function HomeScreen() {
     window.localStorage.setItem(homeSetupDismissedKey, String(Date.now() + 7 * 24 * 60 * 60 * 1000));
     setIsHomeSetupDismissed(true);
   };
-  const focusAttentionPlant = () => {
-    const firstDuePlantId = duePlantIds[0];
-    if (!firstDuePlantId) {
-      return;
-    }
-
-    document.getElementById(`plant-card-${firstDuePlantId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
-
   const completeHomeImport = (homeId: string) => {
     chooseHome(homeId);
     setIsHomeImportOpen(false);
@@ -250,7 +230,7 @@ export function HomeScreen() {
           </label>
         </section>
       ) : null}
-      {isReady && plants.length > 0 ? <AttentionBanner count={attentionCount} onActivate={focusAttentionPlant} /> : null}
+      {isReady && plants.length > 0 && secondaryDataReady ? <AttentionBanner count={feed.count} total={feed.total} partial={secondaryDataStatus === "partial_error"} /> : null}
       <div className="pb-[144px]">
         {status === "loading" ? <HomeSkeleton /> : null}
         {status === "error" ? <HomeErrorState onRetry={() => void retry()} /> : null}
@@ -263,7 +243,7 @@ export function HomeScreen() {
           />
         ) : null}
         {isReady && plants.length === 0 && unassignedPlants.length === 0 ? <HomeEmptyState onAddPlant={() => setIsAddOpen(true)} /> : null}
-        {isReady && plants.length > 0 ? <PlantList plants={plants} careActionByPlantId={careActionByPlantId} /> : null}
+        {isReady && plants.length > 0 ? (secondaryDataReady ? <PlantList rows={feed.sorted} /> : <HomeSkeleton />) : null}
       </div>
       <FloatingAddButton onClick={() => setIsAddOpen(true)} />
       {isAddOpen && userId ? <AddPlantWizard key={userId} onClose={() => setIsAddOpen(false)} /> : null}

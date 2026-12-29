@@ -1,43 +1,26 @@
 "use client";
 
-import type { DerivedCareActionState } from "@/lib/plant-action-eligibility";
-import type { Plant } from "@/types/plant";
+import { Fragment } from "react";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { HomeRow } from "@/lib/home-feed";
 import { usePlantStore } from "@/data/PlantStore";
 import { PlantCard } from "./PlantCard";
 
-export function PlantList({
-  plants,
-  careActionByPlantId
-}: {
-  plants: Plant[];
-  careActionByPlantId: Map<string, DerivedCareActionState>;
-}) {
-  const { getCoverPhoto, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps } = usePlantStore();
-
+export function PlantList({ rows }: { rows: HomeRow[] }) {
+  const { getCoverPhoto } = usePlantStore();
+  const { locale } = useI18n();
+  const later = rows.findIndex(row => !row.tasks.length);
   return (
-    <section className="flex flex-col gap-4 px-5 pt-6">
-      {plants.map((plant) => {
-        const coverPhoto = getCoverPhoto(plant.id);
-        const careAction = careActionByPlantId.get(plant.id);
-        const analysis = getPlantAnalysis(plant.id);
-        const milestones = getPlantMilestones(plant.id);
-        if (!careAction) {
-          return null;
-        }
-
+    <section className="flex flex-col gap-[18px] px-5 pt-5">
+      {rows.map((row,index) => {
+        const cover = getCoverPhoto(row.plant.id);
         return (
-          <PlantCard
-            key={plant.id}
-            plant={plant}
-            careAction={careAction}
-            analysis={analysis}
-            milestones={milestones}
-            followUps={getAllPlantFollowUps(plant.id)}
-            coverPhotoUrl={coverPhoto?.thumbnailUrl ?? coverPhoto?.url ?? "/plants/martha.png"}
-          />
+          <Fragment key={row.plant.id}>
+            {index === later && <h2 className="pt-1 font-rounded text-[23px] font-extrabold text-ink">{locale === "ru" ? "Позже" : "Later"}</h2>}
+            <PlantCard row={row} coverPhotoUrl={cover?.thumbnailUrl ?? cover?.url ?? "/plants/martha.png"} />
+          </Fragment>
         );
       })}
     </section>
   );
 }
-
