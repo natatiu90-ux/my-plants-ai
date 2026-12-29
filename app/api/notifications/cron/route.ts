@@ -285,7 +285,8 @@ async function loadExplicitReminderCandidates(supabase: ReturnType<typeof create
     .from("care_reminders")
     .select("id, user_id, plant_id, reminder_type, action_key, due_at, due_cycle_key, failure_count")
     .eq("status", "scheduled")
-    .lte("due_at", now);
+    .in("reminder_type", ["soil_check", "follow_up_task", "follow_up_photo"])
+    .lte("due_at", `${now.slice(0, 10)}T23:59:59.999Z`);
 
   if (reminderError) {
     if (reminderError.code === "42P01") {
@@ -295,7 +296,11 @@ async function loadExplicitReminderCandidates(supabase: ReturnType<typeof create
     return { candidates: [] as NotificationCandidate[], missingTable: false, error: reminderError };
   }
 
-  const dueReminders = reminders as CareReminderRow[] | null ?? [];
+  // Photo deadlines are calendar days stored at noon. The daily cron runs before noon.
+  // Keep the exact timestamp for explicit soil reminders.
+  const dueReminders: CareReminderRow[] = (reminders ?? [])
+    .filter((row) => row.reminder_type !== "soil_check" || Date.parse(row.due_at) <= Date.parse(now))
+    .map((row) => ({ ...row, reminder_type: row.reminder_type === "follow_up_photo" ? "follow_up_task" : row.reminder_type }));
   if (!dueReminders.length) {
     console.info("notification_supabase_query_completed", { stage: "load_due_reminders", count: 0 });
     return { candidates: [] as NotificationCandidate[], missingTable: false, error: null };
@@ -368,7 +373,9 @@ export async function GET(request: Request) {
   if (explicitReminderResult.error) {
     return failureResponse("load_due_reminders", explicitReminderResult.error);
   }
-  const explicitPlantIds = new Set(explicitReminderResult.candidates.map((candidate) => candidate.plant.id));
+  const explicitPlantIds = new Set(explicitReminderResult.candidates
+    .filter((candidate) => candidate.reminderType === "soil_check")
+    .map((candidate) => candidate.plant.id));
   const plantScheduleResult = await loadPlantScheduleCandidates(supabase, today, explicitPlantIds);
   if (plantScheduleResult.error) {
     return failureResponse("load_due_plants", plantScheduleResult.error);
@@ -514,7 +521,7 @@ export async function GET(request: Request) {
         plantId: plant.id,
         deliveryId: delivery.id,
         url: candidate.reminderType === "follow_up_task" ? `/plants/${plant.id}?action=add_photo` : `/plants/${plant.id}?action=check_soil`,
-        tag: `plant-care-${plant.id}`
+        tag: candidate.reminderType === "follow_up_task" ? `plant-photo-${plant.id}` : `plant-care-${plant.id}`
       };
 
       try {
@@ -522,7 +529,10 @@ export async function GET(request: Request) {
         const [deliveryUpdate, subscriptionUpdate, plantUpdate] = await Promise.all([
           supabase.from("notification_deliveries").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", delivery.id),
           supabase.from("push_subscriptions").update({ last_success_at: new Date().toISOString(), failure_count: 0 }).eq("id", subscription.id),
-          supabase.from("plants").update({ last_notification_sent_at: new Date().toISOString(), notification_due_cycle_key: dueCycleKey }).eq("id", plant.id)
+          supabase.from("plants").update({ 
+            last_notification_sent_at: new Date().toISOString(),
+            ...(candidate.reminderType === "soil_check" ? { notification_due_cycle_key: dueCycleKey } : {})
+          }).eq("id", plant.id)
         ]);
         if (deliveryUpdate.error) return failureResponse("update_delivery", deliveryUpdate.error);
         if (subscriptionUpdate.error) return failureResponse("update_push_subscription", subscriptionUpdate.error);
