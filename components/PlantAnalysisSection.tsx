@@ -606,7 +606,7 @@ export function PlantAnalysisSection({
     const planActions = conversationalState.question ? [] : completedFact ? todayActions.filter((action) => action !== completedFact.conclusion) : todayActions.filter((action) => action !== primaryConversationText);
 
     return (
-      <section className="mt-5 min-w-0 rounded-[30px] bg-[#fffaf3] p-5 shadow-soft">
+      <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-1">
           <h2 className="font-rounded text-xl font-extrabold text-ink [overflow-wrap:anywhere]">{t("plantAnalysis.recoveryTitle")}</h2>
           {recommendationRefreshState?.status === "loading" ? (
@@ -742,7 +742,29 @@ export function PlantAnalysisSection({
             <summary className="cursor-pointer text-xs font-bold uppercase text-[#6f8c62]">{t("plantAnalysis.whyThisConclusion")}</summary>
             <div className="mt-4 grid gap-3">
               <p className="rounded-[20px] bg-[#eef5e8] p-4 text-[15px] font-bold leading-6 text-[#355f3d] [overflow-wrap:anywhere]">{view.keyTakeaway}</p>
-              {view.meaningfulObservations.length ? (
+              <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
+          <p className="text-xs font-bold uppercase text-[#a09a90]">{locale==="ru"?"Как помочь":"How to help"}</p>
+          <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
+            {view.activeActions.map((action) => (
+              <li key={action}>{action}</li>
+            ))}
+          </ul>
+        </div>
+
+        {view.whatNotToDo.length ? (
+          <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
+            <p className="text-xs font-bold uppercase text-[#a09a90]">{locale==="ru"?"На что обратить внимание":"What to watch for"}</p>
+            <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
+              {view.whatNotToDo.map((action) => (
+                <li key={action}>{action}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {(view.meaningfulObservations.length>0 || view.likelyExplanation) && <details className="rounded-[20px] bg-[#eef5e8] p-4">
+          <summary className="cursor-pointer text-sm font-bold text-[#365d3d]">{t("plantAnalysis.whyThisConclusion")}</summary>
+        {view.meaningfulObservations.length ? (
                 <ul className="grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
                   {view.meaningfulObservations.map((item) => (
                     <li key={item}>{item}</li>
@@ -758,7 +780,7 @@ export function PlantAnalysisSection({
   }
 
   return (
-    <section className="mt-5 min-w-0 rounded-[30px] bg-[#fffaf3] p-5 shadow-soft">
+    <section className="mt-4 min-w-0 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-1">
         <h2 className="font-rounded text-xl font-extrabold text-ink [overflow-wrap:anywhere]">{t("plantAnalysis.title")}</h2>
         {recommendationRefreshState?.status === "loading" ? (
@@ -807,26 +829,7 @@ export function PlantAnalysisSection({
           </div>
         ) : null}
 
-        <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
-          <p className="text-xs font-bold uppercase text-[#a09a90]">{t("plantAnalysis.currentAction")}</p>
-          <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
-            {view.activeActions.map((action) => (
-              <li key={action}>{action}</li>
-            ))}
-          </ul>
-        </div>
-
-        {view.whatNotToDo.length ? (
-          <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
-            <p className="text-xs font-bold uppercase text-[#a09a90]">{t("plantAnalysis.whatNotToDo")}</p>
-            <ul className="mt-2.5 grid gap-2 text-[15px] font-bold leading-6 text-[#5f594f] [overflow-wrap:anywhere]">
-              {view.whatNotToDo.map((action) => (
-                <li key={action}>{action}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
+        </details>}
         {view.followUp ? (
           <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
             <p className="text-base font-extrabold leading-6 text-[#4f4940] [overflow-wrap:anywhere]">{view.followUp.question}</p>

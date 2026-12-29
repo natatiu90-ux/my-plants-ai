@@ -15,7 +15,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { hasUnfinishedAddPlantDraft } from "@/lib/add-plant-draft";
 import { buildLegacyRoomImportGroups, noHomeSelectionId, plantsForHomeScope, resolveSelectedHomeId, shouldOfferExistingHomeImport } from "@/lib/home-room-context";
 import { homeFeed, homeRow } from "@/lib/home-feed";
-import { toDateKey } from "@/lib/date-format";
+import { useCareDay } from "./useCarePresentation";
 import type { HomeContext, Plant } from "@/types/plant";
 
 const homeSetupDismissedKey = "my_plants_home_setup_dismissed_until";
@@ -157,16 +157,7 @@ export function HomeScreen() {
   const scopedPlants = useMemo(() => {
     return plantsForHomeScope(storedPlants, selectedScope);
   }, [selectedScope, storedPlants]);
-  const [day, setDay] = useState(() => toDateKey(new Date()));
-  useEffect(() => {
-    const refresh = () => setDay(toDateKey(new Date()));
-    const timer = window.setInterval(refresh, 30000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-    };
-  }, []);
+  const day = useCareDay();
   const feed = useMemo(() => {
     const now = new Date(day + "T12:00:00");
     return homeFeed(secondaryDataReady ? scopedPlants.map(plant => homeRow({

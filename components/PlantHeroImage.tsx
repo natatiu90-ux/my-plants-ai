@@ -7,7 +7,7 @@ import { PhotoImage } from "./PhotoImage";
 export function PlantHeroImage({ plant, coverPhotoUrl, onLoad }: { plant: Plant; coverPhotoUrl: string; onLoad?: () => void }) {
   const displayName = plantDisplayName(plant, plantCommonName(plant));
   return (
-    <div className="relative h-[340px] overflow-hidden rounded-[30px] bg-[#dde8dc] shadow-soft">
+    <div className="relative h-[288px] overflow-hidden rounded-[30px] bg-[#dde8dc] shadow-soft">
       <PhotoImage
         src={coverPhotoUrl}
         alt={displayName}

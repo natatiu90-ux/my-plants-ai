@@ -4,10 +4,11 @@ import { useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePlantStore } from "@/data/PlantStore";
-import { formatLongDate } from "@/lib/date-format";
+import type { HomeRow } from "@/lib/home-feed";
+import { formatRelativeDate } from "@/lib/date-format";
 import type { Plant } from "@/types/plant";
 
-export function PlantNotificationControls({ plant }: { plant: Plant }) {
+export function PlantNotificationControls({ plant, row }: { plant: Plant; row: HomeRow }) {
   const { locale, t } = useI18n();
   const { updatePlantNotification } = usePlantStore();
   const [isSaving, setIsSaving] = useState(false);
@@ -20,9 +21,16 @@ export function PlantNotificationControls({ plant }: { plant: Plant }) {
       setIsSaving(false);
     }
   };
-  const nextCheckCopy = plant.nextCheckAt
-    ? formatLongDate(plant.nextCheckAt, locale)
-    : t("plantDetail.notYet");
+  const ru=locale==="ru";
+  const soil=row.tasks.includes("check_soil");
+  const photo=row.tasks.includes("add_photo");
+  const water=row.tasks.includes("water");
+  const caption=soil && photo ? (ru?"Проверка почвы и фото":"Soil check and photo")
+    :photo || (!soil && !water && row.nextPhoto) ? (ru?"Контрольное фото":"Follow-up photo")
+    :t("notifications.nextSoilCheck");
+  const nextCheckCopy=soil || photo ? (ru?"Сегодня":"Today")
+    :water ? (ru?"Уточним после полива":"After watering")
+    :formatRelativeDate(row.nextDate,locale,t("plantDetail.notYet"));
 
   return (
     <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
@@ -41,7 +49,7 @@ export function PlantNotificationControls({ plant }: { plant: Plant }) {
         </button>
       </div>
       <div className="mt-4 rounded-[20px] bg-white/65 p-3">
-        <p className="text-xs font-bold uppercase text-[#a09a90]">{t("notifications.nextSoilCheck")}</p>
+        <p className="text-xs font-bold uppercase text-[#a09a90]">{caption}</p>
         <p className="mt-1 text-base font-extrabold leading-6 text-[#3f3b35] [overflow-wrap:anywhere]">{nextCheckCopy}</p>
       </div>
     </section>

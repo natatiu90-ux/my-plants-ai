@@ -10,15 +10,17 @@ import { usePlantStore } from "@/data/PlantStore";
 import { useI18n } from "@/i18n/I18nProvider";
 import { addDays, toDateKey } from "@/lib/date-format";
 import { recordAddPlantPerformanceStage } from "@/lib/add-plant-performance";
-import { deriveConversationalCareState } from "@/lib/conversational-care";
 import { buildPlantEnvironmentContext, formatEnvironmentContextForPrompt } from "@/lib/home-room-context";
 import { findExistingBaselineMilestone } from "@/lib/care-baseline";
 import { plantDetailAnalysisMode, selectPlantDetailAnalysisContext } from "@/lib/plant-analysis-context";
 import { buildPlantDetailDebugData, type PlantDetailDebugData } from "@/lib/plant-detail-debug";
 import { buildPlantTimeline } from "@/lib/plant-timeline";
 import { plantDisplayName } from "@/lib/plant-display";
-import { deriveCareActionState } from "@/lib/plant-action-eligibility";
-import { derivePlantHealthStatus } from "@/lib/plant-health-status";
+import { eligiblePrimaryCareAction } from "@/lib/plant-action-eligibility";
+import { homeRow, detailAction, type FeedTask } from "@/lib/home-feed";
+import { useCareDay } from "./useCarePresentation";
+import { photoCalendar } from "@/lib/photo-calendar";
+
 import { evaluateRecommendationUpdate } from "@/lib/recommendation-update-decision";
 import { compareMilestonesNewestFirst } from "@/lib/milestone-dates";
 import { logNavigationEvent, startNavigationLog } from "@/lib/navigation-performance";
@@ -431,7 +433,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t } = useI18n();
-  const { addMilestone, addPlantPhotos, completePhotoFollowUp, completeSoilCheck, deletePlant, ensureFullPhotoUrl, getAllPlantFollowUps, getCoverPhoto, getCurrentRecommendationRevision, getLatestCompletedFollowUp, getPlant, getPlantAnalysis, getPlantAnalyses, getPlantCareEvents, getPlantFollowUps, getPlantHypothesisResolutions, getPlantMilestones, getPlantPhotos, homes, recordSoilChecked, resolvePlantHypothesis, rooms, saveBaselineHistory, savePlantAnalysis, saveRecommendationRevision, secondaryDataReady, secondaryDataStatus, secondaryLoadState, updateRoom, waterPlant } =
+  const { addMilestone, addPlantPhotos, completePhotoFollowUp, completeSoilCheck, deletePlant, ensureFullPhotoUrl, getAllPlantFollowUps, getCoverPhoto, getCurrentRecommendationRevision, getLatestCompletedFollowUp, getPlant, getPlantAnalysis, getPlantAnalyses, getPlantCareEvents, getPlantHypothesisResolutions, getPlantMilestones, getPlantPhotos, homes, recordSoilChecked, resolvePlantHypothesis, rooms, saveBaselineHistory, savePlantAnalysis, saveRecommendationRevision, secondaryDataReady, secondaryDataStatus, secondaryLoadState, updateRoom, waterPlant } =
     usePlantStore();
   const { locale } = useI18n();
   const { plant, resolutions: hypothesisResolutions } = useMemo(
@@ -447,9 +449,18 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     () => getPlantMilestones(plantId).sort(compareMilestonesNewestFirst),
     [getPlantMilestones, plantId]
   );
-  const followUps = getPlantFollowUps(plantId);
+  const day = useCareDay();
   const allFollowUps = useMemo(() => getAllPlantFollowUps(plantId), [getAllPlantFollowUps, plantId]);
-  const activePhotoFollowUp = followUps.find((followUp) => followUp.taskType === "add_photo");
+  const row = useMemo(() => {
+    const stored = getPlant(plantId);
+    return stored && secondaryDataReady ? homeRow({
+      plant:stored, analysis, milestones, followUps:allFollowUps, resolutions:getPlantHypothesisResolutions(plantId)
+    }, new Date(day+"T12:00:00")) : null;
+  }, [getPlant, plantId, secondaryDataReady, analysis, milestones, allFollowUps, getPlantHypothesisResolutions, day]);
+  const activePhotoFollowUp = row?.photo;
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const [dialogMode,setDialogMode] = useState<"water"|"remind">("water");
+  const waterLock = useRef(false);
   const completedPhotoFollowUp = getLatestCompletedFollowUp(plantId);
 
   const careEvents = getPlantCareEvents(plantId);
@@ -573,14 +584,8 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     return () => window.clearTimeout(timeout);
   }, [plantId, visibleRecommendationRefreshState.status]);
 
-  const careActionState = useMemo(
-    () => (plant ? deriveCareActionState(plant, hypothesisResolutions, new Date(), { isCareDataReady: secondaryDataReady, photoFollowUps: followUps }) : null),
-    [hypothesisResolutions, plant, secondaryDataReady, followUps]
-  );
-  const derivedHealthStatus = useMemo(
-    () => (plant ? derivePlantHealthStatus({ plant, analysis, milestones, followUps: allFollowUps, careActionState }) : null),
-    [allFollowUps, careActionState, analysis, milestones, plant]
-  );
+  const careActionState = row?.care ?? null;
+  const derivedHealthStatus = row?.health ?? null;
   const recommendationContextSnapshot = plant
     ? buildRecommendationContextSnapshot({
         plant,
@@ -674,17 +679,14 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       hiddenReason: displayAnalysis ? "not_hidden" : analysisContext.hiddenReason
     });
   }, [allFollowUps, analyses.length, analysisContext, careActionState, derivedHealthStatus?.status, displayAnalysis, milestones.length, plant, plantId]);
-  const primaryCareAction = careActionState?.isActionable
-    ? careActionState.actionType === "observe" || careActionState.actionType === "none"
-      ? null
-      : careActionState.actionType
-    : null;
+  const primaryCareAction = row ? detailAction(row) : null;
 
   useEffect(() => {
     const action = searchParams.get("action");
     if ((action !== "check_soil" && action !== "add_photo") || openedActionRef.current === `${plantId}:${action}`) {
       return;
     }
+    if (!row?.tasks.includes(action)) return;
     if (action === "add_photo") {
       openedActionRef.current = `${plantId}:${action}`;
       setSheet("add_photo");
@@ -695,7 +697,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     }
     openedActionRef.current = `${plantId}:${action}`;
     setSheet("check_soil");
-  }, [careActionState, plantId, searchParams]);
+  }, [careActionState, plantId, searchParams, row]);
 
   useEffect(() => {
     if (!plant || loggedEvents.current.has("plant_data_ready")) {
@@ -755,13 +757,6 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         analysis: displayAnalysis?.rawResult
       })
     : null;
-  const conversationalState = deriveConversationalCareState({
-    analysis: displayAnalysis,
-    plant,
-    milestones,
-    hypothesisResolutions,
-    locale
-  });
   const activeRecommendationContextSnapshot = recommendationContextSnapshot!;
   const recommendationsAreStale = shouldAutoRequestRecommendation({
     analysis: analysisContext.meaningfulAnalysis ?? analysis, currentRevision: currentRecommendationRevision, snapshot: activeRecommendationContextSnapshot,
@@ -811,16 +806,27 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
     }
   };
 
-  const openPrimaryAction = () => {
-    if (isCompletingAction) {
+  const openTask = (task:FeedTask | "remind" | null) => {
+    if (!task || isCompletingAction) return;
+    if (task === "check_soil") setSheet("check_soil");
+    else if (task === "add_photo") setSheet("add_photo");
+    else if (task === "review") document.getElementById("care-advice")?.scrollIntoView({block:"start"});
+    else {
+      setDialogMode(task);
+      confirmation.current?.showModal();
+    }
+  };
+  const confirmWater = async () => {
+    if (waterLock.current || isCompletingAction) return;
+    confirmation.current?.close();
+    if (eligiblePrimaryCareAction(plant,hypothesisResolutions,new Date()) !== "water") {
+      setSheet("check_soil");
       return;
     }
-
-    if (primaryCareAction === "water" || primaryCareAction === "check_soil") {
-      setSheet("check_soil");
-    } else if (primaryCareAction === "take_photo") {
-      setSheet("add_photo");
-    }
+    waterLock.current = true;
+    try { await completeWatering(); }
+    catch { /* completeWatering reports the failure and preserves the task */ }
+    finally { waterLock.current=false; }
   };
 
   const confirmDelete = () => {
@@ -1442,7 +1448,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   };
 
   return (
-    <main className={`mx-auto min-h-screen w-full max-w-[430px] bg-cream px-5 ${careActionState?.isActionable ? "pb-[calc(9rem+env(safe-area-inset-bottom))]" : "pb-10"}`}>
+    <main className={`mx-auto min-h-screen w-full max-w-[430px] bg-cream px-5 ${primaryCareAction ? "pb-[calc(9rem+env(safe-area-inset-bottom))]" : "pb-10"}`}>
       <RecommendationAutoRefresh
         shouldRefresh={canAutoRefreshRecommendations({
           secondaryDataReady,
@@ -1476,7 +1482,9 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           logNavigationEvent("detail", plant.id, fullCoverUrl ? "cover_full_image_ready" : "cover_thumbnail_ready");
         }}
       />
-      <PlantStatusSection plant={plant} careActionState={careActionState} analysis={displayAnalysis} healthAnalysis={analysis} milestones={milestones} followUps={allFollowUps} hasActiveQuestion={Boolean(conversationalState.question)} />
+      {row ? <PlantStatusSection row={row} analysis={displayAnalysis} onTask={openTask} /> :
+        <div aria-busy="true" className="mt-4 h-40 animate-pulse rounded-[28px] bg-[#fffaf3]" />}
+      <div id="care-advice" className="scroll-mt-4">
       {baselineQuestion ? (
         <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
           <p className="text-xs font-bold uppercase text-[#a09a90]">{baselineQuestion === "watering" ? t("baseline.welcome") : t("baseline.thanks")}</p>
@@ -1554,35 +1562,21 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           ) : null}
         </section>
       ) : null}
-      {activePhotoFollowUp || completedPhotoFollowUp ? (
-        <section className="mt-4 rounded-[24px] bg-white/80 p-4 shadow-soft">
-          <p className="text-xs font-bold uppercase text-[#78906c]">{photoTask.title}</p>
-          {activePhotoFollowUp ? (
-            <>
-              <p className="mt-1 text-sm font-extrabold leading-5 text-[#3f5f37]">
-                {photoTask.timing}
-              </p>
-              <p className="mt-1 text-sm font-bold leading-5 text-[#6f665d]">{t(`followUps.reason.${activePhotoFollowUp.reason}` as never)}</p>
-              <button
-                type="button"
-                onClick={() => setSheet("add_photo")}
-                className="mt-3 min-h-11 rounded-[18px] bg-[#ddf2dc] px-4 text-sm font-extrabold text-[#2d7a4f]"
-              >
-                {t("followUps.addPhoto")}
-              </button>
-            </>
-          ) : completedPhotoFollowUp ? (
-            <>
-              <p className="mt-1 text-sm font-extrabold leading-5 text-[#3f5f37]">
-                {t(followUpResultLabelKey(completedPhotoFollowUp.result) as never)}
-              </p>
-              {localized(completedPhotoFollowUp.summary, locale) ? (
-                <p className="mt-1 text-sm font-bold leading-5 text-[#6f665d]">{localized(completedPhotoFollowUp.summary, locale)}</p>
-              ) : null}
-            </>
-          ) : null}
+      {row && activePhotoFollowUp && activePhotoFollowUp.reason !== "stable" && (
+        <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
+          <h2 className="font-rounded text-xl font-extrabold text-ink">
+            {activePhotoFollowUp.reason==="after_repotting" ? (locale==="ru"?"Адаптация":"Adaptation") : photoTask.title}
+          </h2>
+          <div className={`mt-3 rounded-[20px] p-4 text-sm font-semibold leading-5 ${activePhotoFollowUp.reason==="recovery_monitoring"?"bg-[#eeeff9] text-[#414d8b]":"bg-[#edf4e9] text-[#365d3d]"}`}>
+            <p className="mb-1 font-extrabold">{photoTask.timing}</p>
+            {t(`followUps.reason.${activePhotoFollowUp.reason}` as never)}
+          </div>
         </section>
-      ) : null}
+      )}
+      {row && !displayAnalysis && visualEvidenceAge == null && <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
+        <h2 className="font-rounded text-xl font-extrabold">{t("plantAnalysis.title")}</h2>
+        <p className="mt-2">{locale==="ru"?"Для оценки состояния добавь свежее фото в разделе «Фото».":"Add a recent photo in Photos to assess the plant."}</p>
+      </section>}
       <PlantAnalysisSection
         healthStatus={derivedHealthStatus?.status}
         key={plant.id}
@@ -1612,7 +1606,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           ) : null}
         </section>
       ) : null}
-      {visualEvidenceIsStale && visualEvidenceAge != null ? (
+      {row && visualEvidenceIsStale && visualEvidenceAge != null ? (
         <section className="mt-4 rounded-[24px] bg-white/75 p-4 shadow-soft">
           <p className="text-sm font-extrabold leading-5 text-ink">{t("plantAnalysis.visualEvidenceOldTitle")}</p>
           <p className="mt-1 text-sm font-bold leading-5 text-[#7a7166]">{evidencePolicy === "dated" ? t("plantAnalysis.visualEvidenceOldBody").replace("{days}", String(visualEvidenceAge))
@@ -1620,20 +1614,26 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
             : `The photo review is ${visualEvidenceAge} days old. Add a new photo to assess the plant now.`}</p>
         </section>
       ) : null}
-      <button
-        type="button"
-        onClick={() => setSheet("add_photo")}
-        className="mt-4 min-h-12 w-full rounded-[20px] bg-[#ddf2dc] px-4 text-sm font-extrabold text-[#2d7a4f]"
-      >
-        {t("photos.addNewPhotos")}
-      </button>
+      </div>
       <CareSummary plant={plant} />
-      <PlantNotificationControls plant={plant} />
+      {row && <PlantNotificationControls plant={plant} row={row} />}
       <PhotoGallery photos={photos} onAddPhoto={() => setSheet("add_photo")} />
-      <CareHistory events={historyTimeline} onAddEvent={() => setSheet("add_event")} />
+      <CareHistory key={plant.id} events={historyTimeline} onAddEvent={() => setSheet("add_event")} />
       {plantDebugData ? <PlantDetailDebugPanel data={plantDebugData} /> : null}
 
-      {careActionState?.isActionable ? <PrimaryCareAction plant={plant} actionState={careActionState} onAction={openPrimaryAction} disabled={isCompletingAction} /> : null}
+      {row && <PrimaryCareAction row={row} onAction={()=>openTask(primaryCareAction)} disabled={isCompletingAction} />}
+      <dialog ref={confirmation} aria-label={plantName} className="fixed inset-x-0 bottom-4 top-auto mx-auto w-[calc(100%-32px)] max-w-[390px] rounded-[28px] bg-[#fffaf3] p-5 text-ink shadow-soft backdrop:bg-black/20 backdrop:backdrop-blur-sm">
+        <h2 className="font-rounded text-2xl font-extrabold">{plantName}</h2>
+        {dialogMode==="water" ? <>
+          <p className="my-4">{locale==="ru"?"Почва сухая. Подтверди полив, когда закончишь.":"Soil is dry. Confirm once you’ve watered the plant."}</p>
+          <button type="button" disabled={isCompletingAction} onClick={confirmWater} className="min-h-12 w-full rounded-[18px] bg-gradient-to-br from-[#92cc90] to-[#6ba369] font-extrabold">{t("checkSoil.iWatered")}</button>
+        </> : row?.futurePhoto && <>
+          <p className="my-4">{locale==="ru"?"Сохрани событие в календаре. Напоминание о фото запланировано на 10:00.":"Save the event in your calendar for a 10 am photo reminder."}</p>
+          <a download="plant-photo.ics" href={"data:text/calendar;charset=utf-8,"+encodeURIComponent(photoCalendar(plant.id,plantName,row.futurePhoto,locale==="ru"))}
+            className="block rounded-[18px] bg-[#ddf2dc] p-4 text-center font-extrabold text-[#256541]">{locale==="ru"?"Добавить в календарь":"Add to calendar"} · {row.futurePhoto}</a>
+        </>}
+        <button type="button" onClick={()=>confirmation.current?.close()} className="mt-2 min-h-12 w-full font-bold">{t("checkSoil.notNow")}</button>
+      </dialog>
       {sheet === "check_soil" ? (
         <CheckSoilSheet
           onClose={() => setSheet(null)}

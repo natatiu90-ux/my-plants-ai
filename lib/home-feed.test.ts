@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { homeFeed, homeRow, summaryText } from "./home-feed";
+import { detailAction, homeFeed, homeRow, summaryText } from "./home-feed";
 import type { Plant, PlantFollowUp } from "@/types/plant";
 
 const today = "2026-12-29";
@@ -57,4 +57,33 @@ test("localized counts include zero and teens",()=>{
   assert.equal(summaryText(2,1,true),"Сегодня 2 дела для 1 растения");
   assert.equal(summaryText(12,11,true),"Сегодня 12 дел для 11 растений");
   assert.equal(summaryText(1,1,false),"Today: 1 task for 1 plant");
+});
+
+test("detail keeps a healthy badge for routine soil checks",()=>{
+  const item=row({nextCheckAt:today});
+  assert.equal(item.health.status,"healthy");
+  assert.equal(detailAction(item),"check_soil");
+  assert.equal(item.futureSoil,undefined);
+});
+test("detail uses the feed priority, including after confirmed watering",()=>{
+  for (const [patch,expected] of [
+    [{nextCheckAt:today},"check_soil"],[dry,"water"],[{lastWateredAt:today,nextCheckAt:tomorrow},"add_photo"]
+  ] as const) {
+    const item=row(patch,[photo]);
+    assert.equal(detailAction(item),expected);
+    assert.equal(item.tasks[0],expected);
+  }
+});
+test("future recovery photo offers reminder, never a task today",()=>{
+  const item=row({},[{...photo,reason:"recovery_monitoring",dueAt:tomorrow}]);
+  assert.equal(detailAction(item),"remind");
+  assert.equal(item.futurePhoto,tomorrow);
+  assert.equal(item.tasks.length,0);
+  assert.equal(detailAction(row({},[{...photo,status:"completed"}])),null);
+});
+test("detail still allows a separate soil check when a photo is due",()=>{
+  const item=row({nextCheckAt:today},[photo]);
+  assert.equal(item.tasks.includes("check_soil"),true);
+  assert.equal(item.tasks.includes("add_photo"),true);
+  assert.equal(item.futurePhoto,undefined);
 });

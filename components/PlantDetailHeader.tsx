@@ -21,7 +21,7 @@ export function PlantDetailHeader({
   const { t } = useI18n();
 
   return (
-    <header className="relative mb-5 flex items-center justify-between pt-12">
+    <header className="relative mb-4 flex items-center justify-between pt-8">
       <Link
         href="/"
         aria-label={t("settings.back")}
@@ -29,7 +29,7 @@ export function PlantDetailHeader({
       >
         <ArrowLeft aria-hidden="true" size={20} />
       </Link>
-      <h1 className="max-w-[230px] truncate text-center font-rounded text-[28px] font-black leading-none text-ink">
+      <h1 className="max-w-[230px] truncate text-center font-rounded text-[24px] font-black leading-none text-ink">
         {title}
       </h1>
       <button
