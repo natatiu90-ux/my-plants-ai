@@ -1350,7 +1350,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   const confirmationTitle = confirmationPresentation.titleKey ? t(confirmationPresentation.titleKey) : confirmationPresentation.titleText ?? displayCommonName;
   const locationText = roomId && positionInRoom ? selectedRoomName + " · " + t(`homeContext.position.${positionInRoom}` as never) : selectedRoomName;
   const summaryText = analysis?.summary?.[locale]?.trim();
-  const observation = summaryText?.match(/^.{1,155}?[.!?](?=\s|$)/u)?.[0] || summaryText;
+  const observation = summaryText?.match(/^.{1,155}?[.!?](?=\s|$)/)?.[0] || summaryText;
   const conditionSummary =
     analysis?.condition === "needs_attention"
       ? {
@@ -1369,8 +1369,8 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             text: t("addPlant.conditionHealthyText")
           };
 
+  const openPicker = (picker: ConfirmationPicker) => {
     pickerSnapshot.current = {homeId, roomId, roomKey, positionInRoom};
-    setActivePicker(picker);
     setActivePicker(picker);
   };
 
@@ -1678,7 +1678,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
               ) : null}
               {confirmationPresentation.showConditionSummary && (!uncertain || analysis?.condition === "needs_attention" || analysis?.condition === "check_soon") ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] p-3">
                 <p className="font-rounded text-lg font-extrabold text-[#2d7a4f]">{conditionSummary.title}</p>
-                <p className="mt-1 text-sm font-bold leading-5 text-[#5f594f]">{observation || conditionSummary.text}</p>
+                <p className="mt-1 line-clamp-3 text-sm font-bold leading-5 text-[#5f594f]">{observation || conditionSummary.text}</p>
               </div> : null}
               <div className="mt-5 grid gap-2">
                 <div className="rounded-[20px] bg-white/70 p-3">
