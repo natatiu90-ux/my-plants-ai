@@ -201,3 +201,10 @@ export function photoTaskCopy(reason: PlantFollowUpReason | undefined, locale: "
     : ru ? `Добавь новое фото через ${days} дн.` : `Add a new photo in ${days} day${days === 1 ? "" : "s"}`;
   return { title, timing };
 }
+
+// Postgres and PostgREST report a missing relation differently. Never
+// downgrade permissions, column errors or failed requests to an empty list.
+export function missingPhotoSchedule(error: { code?: string; message?: string } | null) {
+  return (error?.code === "42P01" || error?.code === "PGRST205") &&
+    /\bplant_follow_ups\b/.test(error.message ?? "");
+}

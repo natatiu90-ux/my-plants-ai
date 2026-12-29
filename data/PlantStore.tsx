@@ -66,7 +66,7 @@ export type SecondaryLoadState = {
   analyses: SecondarySourceState;
   milestones: SecondarySourceState;
   careEvents: SecondarySourceState;
-  followUps: SecondarySourceState;
+  followUps: SecondarySourceState & { source?: "history" | "table" };
   recommendationRevisions: SecondarySourceState;
   hypothesisResolutions: SecondarySourceState;
 };
@@ -390,6 +390,14 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
     }
 
     const completedAt = new Date().toISOString();
+    if (nextRepositories.followUps.usesPhotoHistory) {
+      if (analysesResult.state.errorMessage || milestonesResult.state.errorMessage) {
+        followUpsResult.state.errorMessage = "Photo history incomplete";
+      } else {
+        followUpsResult.state.loadedCount = plants.reduce((count, plant) => count +
+          effectivePhotoFollowUps(plant, [], analysesResult.data, milestonesResult.data).length, 0);
+      }
+    }
     const secondaryLoadState: SecondaryLoadState = {
       startedAt,
       completedAt,
@@ -398,7 +406,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       analyses: analysesResult.state,
       milestones: milestonesResult.state,
       careEvents: careEventsResult.state,
-      followUps: followUpsResult.state,
+      followUps: { ...followUpsResult.state, source: nextRepositories.followUps.usesPhotoHistory ? "history" : "table" },
       recommendationRevisions: recommendationRevisionsResult.state,
       hypothesisResolutions: hypothesisResolutionsResult.state
     };
@@ -793,6 +801,8 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         return null;
       }
 
+      // In history mode the analysis or milestone itself persists the schedule.
+      if (repositories.followUps.usesPhotoHistory) return null;
       let followUp: PlantFollowUp;
       try {
         followUp = await repositories.followUps.scheduleFollowUp(plantId, {
@@ -951,7 +961,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             model: analysis.model
           }));
           const followUpReason = reasonForAnalysis(plant, analysis.rawResult);
-          if (followUpReason) {
+          if (followUpReason && !repositories.followUps.usesPhotoHistory) {
             try {
               const followUp = await repositories.followUps.scheduleFollowUp(plant.id, {
             reason: followUpReason,

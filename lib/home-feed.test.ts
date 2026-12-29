@@ -87,3 +87,29 @@ test("detail still allows a separate soil check when a photo is due",()=>{
   assert.equal(item.tasks.includes("add_photo"),true);
   assert.equal(item.futurePhoto,undefined);
 });
+
+import { effectivePhotoFollowUps, missingPhotoSchedule } from "./plant-follow-ups";
+import type { PlantAnalysisRecord, PlantMilestone } from "@/types/plant";
+
+test("only missing follow-up relation switches to history",()=>{
+  const message="Could not find the table 'public.plant_follow_ups' in the schema cache";
+  assert.ok(missingPhotoSchedule({code:"PGRST205",message}));
+  assert.ok(missingPhotoSchedule({code:"42P01",message:'relation "plant_follow_ups" does not exist'}));
+  for (const code of ["42501","PGRST204","PGRST002",""]) assert.equal(missingPhotoSchedule({code,message}),false);
+  assert.equal(missingPhotoSchedule({code:"PGRST205",message:"public.other"}),false);
+  assert.equal(missingPhotoSchedule(null),false);
+});
+
+test("history restores both tasks, then reschedules only photo after a check-in",()=>{
+  const repot={id:"m",plantId:"p",type:"repotted",createdAt:"2026-12-21"} as PlantMilestone;
+  const check={id:"c",plantId:"p",createdAt:today,rawResult:{analysisMode:"plant_checkin",checkinResult:"unclear"}} as PlantAnalysisRecord;
+  const fromHistory=(history:PlantAnalysisRecord[])=>row({nextCheckAt:today},effectivePhotoFollowUps(base,[],history,[repot]));
+  const before=fromHistory([]);
+  assert.deepEqual(before.tasks,["check_soil","add_photo"]);
+  assert.equal(homeFeed([before]).total,2);
+  const after=fromHistory([check]);
+  assert.deepEqual(after.tasks,["check_soil"]);
+  assert.equal(detailAction(after),"check_soil");
+  assert.equal(after.futurePhoto,"2027-01-05");
+  assert.equal(homeFeed([after]).total,1);
+});
