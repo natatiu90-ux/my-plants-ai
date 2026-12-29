@@ -1,27 +1,18 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { summaryText } from "@/lib/home-feed";
 
-export function AttentionBanner({ count, onActivate }: { count: number; onActivate: () => void }) {
-  const { t } = useI18n();
-  const key = count === 1 ? "home.attention_one" : "home.attention";
-
-  if (count <= 0) {
-    return null;
-  }
-
+export function AttentionBanner({count,total,partial}: { count: number; total: number; partial: boolean }) {
+  const { locale } = useI18n();
+  const ru = locale === "ru";
   return (
-    <section className="px-5 pt-5">
-      <button
-        type="button"
-        onClick={onActivate}
-        className="flex w-full items-center gap-3 rounded-[18px] border border-[#e6a046]/20 bg-gradient-to-br from-[#fff9f0] to-[#fef2dc] px-4 py-[15px] text-left transition active:scale-[0.99]"
-      >
-        <span aria-hidden="true" className="text-xl leading-none">
-          🌿
-        </span>
-        <p className="text-sm font-semibold leading-5 text-[#8b6a14]">{t(key, { count })}</p>
-      </button>
+    <section className="px-5 pt-5" role="status">
+      <div className={`flex min-h-[54px] items-center gap-2 rounded-[18px] px-[18px] py-3 text-[15px] font-extrabold ${total || partial ? "bg-[#fff0d4] text-[#775319]" : "bg-[#e0f0df] text-[#235e43]"}`}>
+        {!total && !partial && <Check size={18} aria-hidden />}
+        {partial ? (ru ? "Часть данных не загрузилась. Список дел может быть неполным." : "Some care data could not load. Tasks may be missing.") : summaryText(total,count,ru)}
+      </div>
     </section>
   );
 }
