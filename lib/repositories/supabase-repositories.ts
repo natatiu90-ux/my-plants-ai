@@ -11,7 +11,7 @@ import type { CareScheduleStatus, HomeContext, PhotoType, Plant, PlantAnalysisRe
 import type { RecommendationImpactLevel, RecommendationRevisionReasonType } from "@/types/plant";
 import type { RecommendationChangedContext, RecommendationRevisionSaveResult } from "@/lib/recommendation-refresh";
 import { normalizeReminderDueAt, reminderDueCycleKey, shouldScheduleCareReminder } from "@/lib/care-reminders";
-import { DEFAULT_FOLLOW_UP_TASK_TYPE, FOLLOW_UP_REMINDER_TYPE, requiredInputsForFollowUp } from "@/lib/plant-follow-ups";
+import { missingPhotoSchedule, DEFAULT_FOLLOW_UP_TASK_TYPE, FOLLOW_UP_REMINDER_TYPE, requiredInputsForFollowUp } from "@/lib/plant-follow-ups";
 import { mapAnalysis, mapCareEvent, mapHome, mapHypothesisResolution, mapMilestone, mapPhoto, mapPlant, mapPlantFollowUp, mapRecommendationRevision, mapRoom, type PlantPhotoRow } from "./mappers";
 
 const photoBucket = "plant-photos";
@@ -1160,6 +1160,9 @@ export class CareEventRepository {
 export class PlantFollowUpRepository {
   constructor(private supabase: SupabaseClient, private user: User) {}
 
+  private historyOnly = false;
+  get usesPhotoHistory() { return this.historyOnly; }
+
   async listFollowUps() {
     const { data, error } = await this.supabase
       .from("plant_follow_ups")
@@ -1167,12 +1170,14 @@ export class PlantFollowUpRepository {
       .eq("user_id", this.user.id)
       .order("due_at", { ascending: true });
 
-    if (error?.code === "42P01") {
-      console.info("plant_follow_ups_unavailable", { reason: "migration_not_applied" });
+    if (missingPhotoSchedule(error)) {
+      this.historyOnly = true;
+      console.info("photo_schedule_source=history", error?.code);
       return [];
     }
 
     assertNoError(error);
+    this.historyOnly = false;
     return (data ?? []).map(mapPlantFollowUp);
   }
 
