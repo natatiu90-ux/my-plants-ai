@@ -34,9 +34,10 @@ export function PlantCard({row,coverPhotoUrl}: {row: HomeRow; coverPhotoUrl: str
     ? {water:"Полить",check_soil:"Проверить почву",add_photo:"Добавить фото",review:"Посмотреть рекомендации"}
     : {water:"Water",check_soil:"Check soil",add_photo:"Add photo",review:"Review care advice"};
   const recovery = health.status === "adapting" && photo?.reason === "recovery_monitoring";
-  const badge = recovery ? (ru ? "Восстанавливается" : "Recovering") :
-    health.status === "watch" ? (ru ? "Наблюдаем" : "Monitoring") :
-    t(health.labelKey).replace(/[⚠🚨🌱🟢👀\uFE0F]/gu,"").trim();
+  const badge = recovery ? (ru ? "Восстанавливается" : "Recovering") : (ru
+    ? {healthy:"Всё хорошо", adapting:"Адаптируется", watch:"Наблюдаем", needs_attention:"Нужно внимание", action_needed:"Нужен уход"}
+    : {healthy:"Doing well", adapting:"Adapting", watch:"Monitoring", needs_attention:"Needs attention", action_needed:"Care needed"}
+  )[health.status];
   const tone = recovery ? blue : {healthy:green,adapting:green,watch:blue,needs_attention:gold,action_needed:rose}[health.status];
   const today = toDateKey(new Date());
   const checked = plant.lastSoilCheckedAt?.slice(0,10) === today;
