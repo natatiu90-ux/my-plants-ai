@@ -1597,14 +1597,14 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             </button>
           ) : null}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
           {isPlantSaveDebugEnabled && step === "confirm" ? (
             <p className="mb-3 inline-flex rounded-full bg-[#1f2937] px-3 py-1 text-[11px] font-black uppercase tracking-[0.08em] text-white">
               PLANT SAVE DEBUG ON
             </p>
           ) : null}
           {coverPhoto ? (
-            <div className={step === "confirm" && !isTechnicalAnalysisFailure ? "relative mt-1 h-[clamp(96px,14dvh,136px)] overflow-hidden rounded-[24px] bg-[#dde8dc]" : "relative mt-1 h-48 overflow-hidden rounded-[24px] bg-[#dde8dc]"}>
+            <div className={step === "confirm" && !isTechnicalAnalysisFailure ? "relative mt-1 h-[min(120px,18dvh)] overflow-hidden rounded-[24px] bg-[#dde8dc]" : "relative mt-1 h-48 overflow-hidden rounded-[24px] bg-[#dde8dc]"}>
               <PhotoImage src={coverPhoto.url} alt={t("photos.photoAlt")} className="h-full w-full object-cover" />
             </div>
           ) : null}
@@ -1660,7 +1660,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                 </button>
             </div>
           ) : step === "confirm" ? (
-            <div className="pt-5">
+            <div className="pt-3">
               <h3 className="font-rounded text-[30px] font-black leading-tight text-ink">{confirmationTitle}</h3>
               {displayScientificName ? <p className="mt-1 text-sm italic leading-5 text-[#8e867b]">{displayScientificName}</p> : null}
 
@@ -1671,17 +1671,17 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   {confirmationPresentation.speciesDescriptionKey ? <p className="mt-2 text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.recoverySpeciesStillLearning")}</p> : null}
                 </div>
               ) : uncertain ? (
-                <div className="mt-4 rounded-[20px] bg-[#fff8e8] p-3">
+                <div className="mt-4 rounded-[20px] bg-[#fff8e8] px-4 py-3">
                   <p className="font-rounded text-lg font-extrabold text-[#8a6230]">{t("addPlant.lowConfidenceTitle")}</p>
                   <p className="mt-1 text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.lowConfidenceText")}</p>
                 </div>
               ) : null}
-              {confirmationPresentation.showConditionSummary && (!uncertain || analysis?.condition === "needs_attention" || analysis?.condition === "check_soon") ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] p-3">
+              {confirmationPresentation.showConditionSummary && (!uncertain || analysis?.condition === "needs_attention" || analysis?.condition === "check_soon") ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] px-4 py-3">
                 <p className="font-rounded text-lg font-extrabold text-[#2d7a4f]">{conditionSummary.title}</p>
                 <p className="mt-1 line-clamp-3 text-sm font-bold leading-5 text-[#5f594f]">{observation || conditionSummary.text}</p>
               </div> : null}
-              <div className="mt-5 grid gap-2">
-                <div className="rounded-[20px] bg-white/70 p-3">
+              <div className="mt-4 grid gap-2">
+                <div className="rounded-[20px] bg-white/70 min-h-[72px] px-4 py-3">
                   <p className="text-xs font-bold uppercase text-[#a09a90]">{t("addPlant.nickname")}</p>
                   {isEditingNickname ? (
                     <div className="mt-2">
@@ -1730,9 +1730,9 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                 {shouldExplainFirstHome ? (
                   <p className="rounded-[18px] bg-white/70 p-3 text-sm font-bold leading-5 text-[#6f675d]">{t("addPlant.firstHomeHint")}</p>
                 ) : null}
-                <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 p-4 text-left">
+                <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 min-h-[72px] px-4 py-3 text-left">
                   <p className="text-xs font-bold uppercase text-[#a09a90]">{t("homeContext.home")}</p>
-                  <div className="mt-2 flex items-center justify-between gap-3">
+                  <div className="mt-1 flex items-center justify-between gap-3">
                     <p className="text-[18px] font-extrabold leading-6 text-[#3f3b35]">{selectedHomeName}</p>
                     <span className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
                       {homeId ? t("addPlant.change") : t("addPlant.select")}
@@ -1740,9 +1740,9 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   </div>
                   {!homeId ? <p className="mt-2 text-[13px] font-medium leading-5 text-[#7a7166]">{t("homeContext.weatherHint")}</p> : null}
                 </button>
-                <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 p-4 text-left">
+                <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 min-h-[72px] px-4 py-3 text-left">
                   <p className="text-xs font-bold uppercase text-[#a09a90]">{locale === "ru" ? "Комната и место" : "Room and spot"}</p>
-                  <div className="mt-2 flex items-center justify-between gap-3">
+                  <div className="mt-1 flex items-center justify-between gap-3">
                     <p className="min-w-0 break-words text-[17px] font-extrabold leading-6 text-[#3f3b35]">{locationText}</p>
                     <span className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
                       {roomId || roomKey ? t("addPlant.change") : t("addPlant.select")}

@@ -57,18 +57,18 @@ export function PlantCard({row,coverPhotoUrl}: {row: HomeRow; coverPhotoUrl: str
           <div className="absolute inset-x-0 bottom-0 h-[60px] bg-gradient-to-b from-transparent to-[#fffefa]" />
           <span className={`absolute bottom-3.5 left-4 rounded-full px-3 py-1.5 text-[12.5px] font-extrabold leading-4 shadow-sm ${tone}`}>{badge}</span>
         </div>
-        <div className="px-5 pb-4 pt-3">
+        <div className="px-4 pb-3 pt-3">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="min-w-0 font-rounded text-2xl font-extrabold leading-tight text-ink [overflow-wrap:anywhere]">{name}</h2>
             {species && species !== name && <span className="max-w-[46%] truncate text-sm font-semibold text-[#686659]" title={species}>{species}</span>}
           </div>
           <p className="mt-2 text-[15px] font-semibold leading-[22px] text-[#494a42]">{explanation}</p>
-          {!tasks.length && nextDate && <p className="mt-4 border-t border-[#ebe8df] pt-3 text-sm font-bold text-[#235e43]">
+          {!tasks.length && nextDate && <p className="mt-3 border-t border-[#ebe8df] pt-3 text-sm font-bold text-[#235e43]">
             {nextPhoto ? labels.add_photo : labels.check_soil} {formatRelativeDate(nextDate,locale,"")}
           </p>}
         </div>
       </Link>
-      {tasks.length > 0 && <div className="grid gap-1.5 px-4 pb-4">
+      {tasks.length > 0 && <div className="grid gap-2 px-4 pb-4">
         {tasks.map(task => {
           const props = {className:`flex min-h-11 items-center justify-between gap-2 rounded-2xl px-4 py-2 text-left text-sm font-extrabold ${taskStyle[task]}`, "aria-label":labels[task]+" · "+name};
           const content = <>{labels[task]}<ChevronRight size={18} aria-hidden /></>;

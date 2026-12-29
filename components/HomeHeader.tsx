@@ -8,7 +8,7 @@ export function HomeHeader() {
   const { t } = useI18n();
 
   return (
-    <header className="px-6 pt-14 sm:pt-16">
+    <header className="px-5 pt-10">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="font-rounded text-[38px] font-black leading-none tracking-normal text-ink">

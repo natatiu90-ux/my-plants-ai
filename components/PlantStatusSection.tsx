@@ -40,11 +40,11 @@ export function PlantStatusSection({row,analysis,onTask}: {
         <p className="font-extrabold text-[#49473e] [overflow-wrap:anywhere]">{species.labelKey?t(species.labelKey):species.labelText}</p>
         <span className={`rounded-full px-3 py-1.5 text-[12.5px] font-extrabold leading-4 ${tone}`}>{badge}</span>
       </div>
-      {plant.scientificName && <p className="mt-2 text-[13px] text-[#746f65]">{plant.scientificName}</p>}
-      <p className="mt-3 text-[15px] font-semibold leading-[22px] text-[#494a42]">{health.status==="adapting" && row.photo?.reason==="after_repotting"
+      {plant.scientificName && <p className="mt-1 text-[13px] text-[#746f65]">{plant.scientificName}</p>}
+      <p className="mt-2 text-[15px] font-semibold leading-[22px] text-[#494a42]">{health.status==="adapting" && row.photo?.reason==="after_repotting"
         ? (ru?"Растение привыкает к новому горшку после пересадки.":"The plant is adjusting to its new pot.") : explanation}</p>
     </section>
-    <section className="mt-4 grid gap-3 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
+    <section className="mt-4 grid gap-2 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
       <h2 className="font-rounded text-xl font-extrabold text-ink">{ru?"Сегодня":"Today"}</h2>
       <p className="text-[15px] font-semibold leading-[22px] text-[#494a42]">{note}</p>
       {tasks.slice(1).map(task=><button type="button" key={task} onClick={()=>onTask(task)}
