@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Bell, UserRound } from "lucide-react";
+import { ArrowLeft, UserRound } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePlantStore } from "@/data/PlantStore";
 import { supabase } from "@/lib/supabase/client";
@@ -13,7 +13,7 @@ import {
   saveCareNotificationSettings,
   sendTestCareNotification,
   subscribeToCarePush,
-  unsubscribeFromCarePush,
+  accountReminderSettings,
   type PushDiagnostics
 } from "@/lib/push-client";
 import type { PushReminderState } from "@/lib/push-state";
@@ -41,29 +41,35 @@ export function SettingsPanel() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isPasswordSaving, setIsPasswordSaving] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
-  const isPermissionGranted = notificationPermission === "granted";
+
   const isPermissionDenied = notificationPermission === "denied";
   const isInstallRequired = pushState === "requires_install";
   const isUnsupported = pushState === "unsupported";
   const showPushDiagnostics = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_SHOW_PUSH_DIAGNOSTICS === "true";
-  const permissionLabel = {
-    default: t("notifications.permission.default"),
-    granted: t("notifications.permission.granted"),
-    denied: t("notifications.permission.denied"),
-    unsupported: t("notifications.permission.unsupported")
-  }[notificationPermission];
-
+  const ru = locale === "ru";
+  const [loaded,setLoaded] = useState(false);
+  const [partial,setPartial] = useState(false);
+  const [deviceReady,setDeviceReady] = useState(false);
+  const blocked = isUnsupported || !isPushSupported || isInstallRequired || isPermissionDenied;
   const refreshNotificationSupport = async () => {
-    const support = await getNotificationSupport();
-    setIsPushSupported(support.supported || support.state === "requires_install");
-    setNotificationPermission(support.permission);
-    setNotificationsEnabled(support.subscribed);
-    setPushState(support.state);
-    setPushDiagnostics(await collectPushDiagnostics());
+    const prefs = await accountReminderSettings();
+    setNotificationsEnabled(prefs.enabled);
+    setPartial(prefs.partial);
+    setPreferredTime(prefs.time);
+    setQuietHoursStart(prefs.start);
+    setQuietHoursEnd(prefs.end);
+    try {
+      const support = await getNotificationSupport();
+      setIsPushSupported(support.supported || support.state === "requires_install");
+      setNotificationPermission(support.permission);
+      setDeviceReady(support.subscribed);
+      setPushState(support.state);
+      if (showPushDiagnostics) setPushDiagnostics(await collectPushDiagnostics());
+    } finally { setLoaded(true); }
   };
 
   useEffect(() => {
-    void refreshNotificationSupport();
+    void refreshNotificationSupport().catch(()=>setNotificationMessage(t("notifications.failedMessage")));
   }, []);
 
   useEffect(() => {
@@ -119,15 +125,14 @@ export function SettingsPanel() {
     }
   };
 
-  const disableNotifications = async () => {
+  const changeScope = async (enabled: boolean) => {
     if (isNotificationSaving) return;
     setIsNotificationSaving(true);
     setNotificationMessage(null);
     try {
-      await unsubscribeFromCarePush();
+      await accountReminderSettings(enabled);
       await refreshNotificationSupport();
-      setPushState("not_requested");
-      setNotificationMessage(t("notifications.disabledMessage"));
+      setNotificationMessage(t(enabled ? "notifications.enabledMessage" : "notifications.disabledMessage"));
     } catch (error) {
       console.info("push_unsubscribe_failed", { message: error instanceof Error ? error.message : "Unknown error" });
       setNotificationMessage(t("notifications.failedMessage"));
@@ -169,18 +174,6 @@ export function SettingsPanel() {
     }
   };
 
-  const notificationButtonLabel = (() => {
-    if (!isNotificationSaving) {
-      return notificationsEnabled ? t("notifications.disable") : t("notifications.enable");
-    }
-    const step = pushDiagnostics?.currentStep;
-    if (step === "standalone_check") return t("notifications.progress.support");
-    if (step === "notification_permission") return t("notifications.progress.permission");
-    if (step === "service_worker_registration" || step === "service_worker_ready") return t("notifications.progress.serviceWorker");
-    if (step === "push_subscribe" || step === "post_subscription") return t("notifications.progress.subscribe");
-    if (step === "save_preferences") return t("notifications.progress.save");
-    return t("notifications.progress.support");
-  })();
 
   const savePassword = async () => {
     if (isPasswordSaving) return;
@@ -308,112 +301,56 @@ export function SettingsPanel() {
 
       <HomeRoomSettings />
 
-      <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
-        <div className="flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-[#eef5e8] text-[#3f7d4f]">
-            <Bell aria-hidden="true" size={18} />
-          </span>
-          <div>
-            <h2 className="font-rounded text-xl font-extrabold text-ink">{t("notifications.title")}</h2>
-            <p className="mt-1 text-sm font-bold leading-5 text-[#8b8173]">{t("notifications.description")}</p>
+      <section className="mt-6">
+        <h2 className="mb-3 font-rounded text-[28px] font-black text-ink">{ru ? "Уведомления" : "Notifications"}</h2>
+        <div className="rounded-[28px] bg-[#fff9f1] p-[18px] shadow-soft">
+          <div className="flex items-center justify-between gap-3">
+            <h3 id="account-care-label" className="font-rounded text-xl font-black text-ink">{ru ? "Для всех растений" : "For all plants"}</h3>
+            {loaded ? <button type="button" role="switch" aria-labelledby="account-care-label"
+              aria-checked={notificationsEnabled && !partial}
+              disabled={isNotificationSaving || (!notificationsEnabled && blocked)}
+              onClick={() => void (partial ? changeScope(true) : notificationsEnabled ? changeScope(false) : enableNotifications())}
+              className="flex min-h-11 min-w-14 items-center justify-end disabled:opacity-60">
+              <span className={`block h-8 w-[54px] rounded-full p-[3px] ${notificationsEnabled && !partial ? "bg-[#6ba86b]" : "bg-[#c8c7c2]"}`}>
+                <span className={`block size-[26px] rounded-full bg-white shadow-sm transition-transform ${notificationsEnabled && !partial ? "translate-x-[22px]" : ""}`} />
+              </span>
+            </button> : <span aria-live="polite">…</span>}
           </div>
+          <p className="mt-3 text-base leading-6 text-[#514f49]">{ru ? "Напоминать о проверке почвы и новых фото для всех растений, в том числе добавленных позже." : "Get soil and photo reminders for all plants, including those you add later."}</p>
+          {partial && <div className="mt-3 rounded-[18px] bg-[#fff1d6] p-3 text-sm font-bold text-[#705736]">
+            {ru ? "Сейчас напоминания включены для отдельных растений. Включи переключатель, чтобы получать их для всех." : "Only selected plants have reminders. Turn on the switch to include all plants."}
+            <button type="button" disabled={isNotificationSaving} onClick={()=>void changeScope(false)} className="mt-2 block min-h-11 font-extrabold text-[#286946]">{ru?"Отключить все уведомления":"Disable all reminders"}</button>
+          </div>}
+          {loaded && blocked && <p className="mt-3 text-sm font-bold text-[#7a7166]">
+            {isInstallRequired ? t("notifications.requiresInstallBody") : isPermissionDenied ? t("notifications.deniedAction") : t("notifications.unsupported")}
+          </p>}
+          {loaded && notificationsEnabled && !partial && !deviceReady && !blocked && <button type="button" disabled={isNotificationSaving} className="mt-3 min-h-11 font-extrabold text-[#2d7a4f]" onClick={()=>void enableNotifications()}>
+            {ru?"Разрешить на этом устройстве":"Allow on this device"}
+          </button>}
         </div>
-
-        {isUnsupported || !isPushSupported ? (
-          <p className="mt-4 rounded-[20px] bg-white/75 p-3 text-sm font-bold leading-5 text-[#7a7166]">{t("notifications.unsupported")}</p>
-        ) : isInstallRequired ? (
-          <div className="mt-4 rounded-[20px] bg-white/75 p-3 text-sm font-bold leading-5 text-[#7a7166]">
-            <p>{t("notifications.requiresInstallTitle")}</p>
-            <p className="mt-2 text-[#4f4940]">{t("notifications.requiresInstallBody")}</p>
+        {loaded && notificationsEnabled && <>
+          <div className="mt-4 grid gap-2 rounded-[28px] bg-[#fff9f1] p-4 shadow-soft">
+            <h3 className="mb-2 font-rounded text-xl font-black text-ink">{ru?"Когда напоминать":"Reminder schedule"}</h3>
+            {([
+              [t("notifications.preferredTime"),preferredTime,setPreferredTime],
+              [t("notifications.quietStart"),quietHoursStart,setQuietHoursStart],
+              [t("notifications.quietEnd"),quietHoursEnd,setQuietHoursEnd]
+            ] as const).map(([label,value,setValue])=>(
+              <label key={label} className="flex min-h-[52px] items-center justify-between gap-2 rounded-[18px] bg-white/90 px-3 text-[15px] font-bold">
+                {label}
+                <input type="time" value={value} onChange={event=>setValue(event.target.value)} onBlur={()=>void saveNotificationSettings()}
+                  className="min-w-0 max-w-[48%] bg-transparent text-right text-base font-extrabold text-[#2d774f]" />
+              </label>
+            ))}
           </div>
-        ) : isPermissionDenied ? (
-          <div className="mt-4 rounded-[20px] bg-white/75 p-3 text-sm font-bold leading-5 text-[#7a7166]">
-            <p>{t("notifications.deniedMessage")}</p>
-            <p className="mt-2 text-[#4f4940]">{t("notifications.deniedAction")}</p>
-          </div>
-        ) : (
-          <div className="mt-4 grid gap-3">
-            {!notificationsEnabled || !isPermissionGranted ? (
-              <div className="rounded-[22px] bg-white/70 p-3">
-              <p className="text-xs font-extrabold uppercase tracking-[0.08em] text-[#9a9286]">{t("notifications.permission")}</p>
-              <p className="mt-1 text-sm font-bold text-[#565149]">{permissionLabel}</p>
-              </div>
-            ) : null}
-
-            {notificationsEnabled && isPermissionGranted ? (
-              <>
-                <label className="block min-w-0 rounded-[20px] bg-white/70 p-3 shadow-[inset_0_0_0_1px_rgba(76,64,48,0.05)] focus-within:ring-2 focus-within:ring-[#b7d8a8]">
-                  <span className="block text-xs font-extrabold uppercase tracking-[0.08em] text-[#9a9286]">
-                    {t("notifications.preferredTime")}
-                  </span>
-                  <input
-                    type="time"
-                    value={preferredTime}
-                    onChange={(event) => setPreferredTime(event.target.value)}
-                    onBlur={() => void saveNotificationSettings()}
-                    className="mt-1 block min-h-9 w-full min-w-0 bg-transparent p-0 text-left text-lg font-extrabold leading-6 text-[#3f3b35] outline-none"
-                  />
-                </label>
-
-                <div className="grid min-w-0 grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
-                  <label className="block min-w-0 rounded-[20px] bg-white/70 p-3 shadow-[inset_0_0_0_1px_rgba(76,64,48,0.05)] focus-within:ring-2 focus-within:ring-[#b7d8a8]">
-                    <span className="block text-xs font-extrabold uppercase tracking-[0.08em] text-[#9a9286]">
-                    {t("notifications.quietStart")}
-                    </span>
-                    <input
-                      type="time"
-                      value={quietHoursStart}
-                      onChange={(event) => setQuietHoursStart(event.target.value)}
-                      onBlur={() => void saveNotificationSettings()}
-                      className="mt-1 block min-h-9 w-full min-w-0 bg-transparent p-0 text-left text-lg font-extrabold leading-6 text-[#3f3b35] outline-none"
-                    />
-                  </label>
-                  <label className="block min-w-0 rounded-[20px] bg-white/70 p-3 shadow-[inset_0_0_0_1px_rgba(76,64,48,0.05)] focus-within:ring-2 focus-within:ring-[#b7d8a8]">
-                    <span className="block text-xs font-extrabold uppercase tracking-[0.08em] text-[#9a9286]">
-                    {t("notifications.quietEnd")}
-                    </span>
-                    <input
-                      type="time"
-                      value={quietHoursEnd}
-                      onChange={(event) => setQuietHoursEnd(event.target.value)}
-                      onBlur={() => void saveNotificationSettings()}
-                      className="mt-1 block min-h-9 w-full min-w-0 bg-transparent p-0 text-left text-lg font-extrabold leading-6 text-[#3f3b35] outline-none"
-                    />
-                  </label>
-                </div>
-              </>
-            ) : null}
-
-            {notificationsEnabled ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void sendTest()}
-                  disabled={isNotificationSaving}
-                  className="min-h-12 rounded-[20px] bg-[#2d7a4f] px-4 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(45,122,79,0.18)] disabled:opacity-60"
-                >
-                  {t("notifications.sendTest")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void disableNotifications()}
-                  disabled={isNotificationSaving}
-                  className="min-h-11 rounded-[18px] bg-transparent px-4 text-sm font-extrabold text-[#9a5d4f] disabled:opacity-60"
-                >
-                  {isNotificationSaving ? notificationButtonLabel : t("notifications.disable")}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void enableNotifications()}
-                disabled={isNotificationSaving}
-                className="min-h-12 rounded-[20px] bg-[#2d7a4f] px-4 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(45,122,79,0.18)] disabled:opacity-60"
-              >
-                {notificationButtonLabel}
-              </button>
-            )}
-            {notificationMessage ? <p className="rounded-[16px] bg-white/70 px-3 py-2 text-sm font-bold leading-5 text-[#6f675c]">{notificationMessage}</p> : null}
+          {deviceReady && <button type="button" onClick={()=>void sendTest()} disabled={isNotificationSaving}
+            className="mt-4 min-h-[52px] w-full rounded-[20px] bg-[#dff2de] px-4 text-[15px] font-extrabold text-[#2d774f]">
+            {ru?"Отправить тестовое уведомление":"Send a test notification"}
+          </button>}
+        </>}
+        <p className="mx-4 mt-4 text-[15px] leading-[22px] text-[#66675e]">{ru?"Все задачи и даты проверок останутся в приложении, даже если отключить уведомления.":"Tasks and check dates remain in the app even if you turn off notifications."}</p>
+        <div aria-live="polite">
+          {notificationMessage && <p className="mt-3 text-sm font-bold">{notificationMessage}</p>}
             {showPushDiagnostics && pushDiagnostics ? (
               <div className="rounded-[20px] bg-white/70 p-3 text-left">
                 <p className="text-xs font-extrabold uppercase tracking-[0.08em] text-[#9a9286]">{t("notifications.diagnostics")}</p>
@@ -460,7 +397,7 @@ export function SettingsPanel() {
               </div>
             ) : null}
           </div>
-        )}
+
       </section>
     </main>
   );

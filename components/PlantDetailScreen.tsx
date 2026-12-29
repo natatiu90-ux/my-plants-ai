@@ -46,7 +46,7 @@ import { PhotoUploadFlow } from "./PhotoUploadFlow";
 import { PlantAnalysisSection } from "./PlantAnalysisSection";
 import { PlantDetailHeader } from "./PlantDetailHeader";
 import { PlantHeroImage } from "./PlantHeroImage";
-import { PlantNotificationControls } from "./PlantNotificationControls";
+
 import { PlantStatusSection } from "./PlantStatusSection";
 import { PrimaryCareAction } from "./PrimaryCareAction";
 import { Toast } from "./Toast";
@@ -1616,7 +1616,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       ) : null}
       </div>
       <CareSummary plant={plant} />
-      {row && <PlantNotificationControls plant={plant} row={row} />}
+
       <PhotoGallery photos={photos} onAddPhoto={() => setSheet("add_photo")} />
       <CareHistory key={plant.id} events={historyTimeline} onAddEvent={() => setSheet("add_event")} />
       {plantDebugData ? <PlantDetailDebugPanel data={plantDebugData} /> : null}
