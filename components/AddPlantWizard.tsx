@@ -38,6 +38,12 @@ import { RoomPicker } from "./RoomPicker";
 import type { PendingPhotoUpload } from "./photo-upload-types";
 import type { Plant } from "@/types/plant";
 
+function photoCountLabel(count: number, max: number, locale: "ru" | "en") {
+  const remaining = max - count;
+  if (locale === "ru") return count + " фото" + (remaining > 0 ? " · можно добавить ещё " + remaining : "");
+  return count + (count === 1 ? " photo" : " photos") + (remaining > 0 ? " · add up to " + remaining + " more" : "");
+}
+
 type Step = "pick" | "pick_more" | "review" | "analysis" | "confirm" | "details";
 type ConfirmationPicker = "room" | null;
 type AnalysisFailureKind = "technical" | null;
@@ -344,6 +350,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   const [roomId, setRoomId] = useState<string | undefined>();
   const [positionInRoom, setPositionInRoom] = useState<Plant["positionInRoom"]>();
   const [roomKey, setRoomKey] = useState<string | undefined>();
+  const pickerSnapshot = useRef<{ homeId?: string; roomId?: string; roomKey?: string; positionInRoom?: Plant["positionInRoom"] } | null>(null);
   const [activePicker, setActivePicker] = useState<ConfirmationPicker>(null);
   const [analysis, setAnalysis] = useState<PlantAnalysis | null>(null);
   const [analysisFailed, setAnalysisFailed] = useState(false);
@@ -723,6 +730,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
     setAnalysisStageIndex(0);
     setShowLongAnalysisHint(false);
     setAnalysisErrorCode(null);
+    setRestoreMessage(null);
     setAnalysisFailed(false);
     setAnalysisFailureKind(null);
     setAnalysis(null);
@@ -1093,6 +1101,8 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
         }
 
         if (isMounted) {
+          setSpeciesName("");
+          setScientificName("");
           setAnalysisFailed(true);
           setAnalysisFailureKind("technical");
           setAnalysisErrorCode(error instanceof Error ? error.message : "analysis_failed");
@@ -1222,6 +1232,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
         rejectedCount={rejectedPhotoCount}
         maxPhotos={maxSelectedPhotos}
         primaryLabel={t("addPlant.analyzePhotos")}
+        countLabel={photoCountLabel(selectedPhotos.length, maxSelectedPhotos, locale)}
         addMoreLabel={selectedPhotos.length ? t("addPlant.addMorePhotos") : t("photos.addPhotos")}
         emptyTitle={t("addPlant.noPhotosSelected")}
         emptyText={t("addPlant.noPhotosSelectedText")}
@@ -1244,7 +1255,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#1c1c1e]/20 px-4 pb-4 backdrop-blur-[2px] sm:items-center sm:pb-0">
         <div role="status" aria-live="polite" className="w-full max-w-[390px] rounded-[28px] bg-[#fffaf3] p-6 shadow-[0_20px_60px_rgba(0,0,0,0.16)]">
           <h2 className="font-rounded text-2xl font-extrabold text-ink">{t("addPlant.analysisTitle")}</h2>
-          <p className="mt-2 text-sm font-bold leading-5 text-[#7a6f61]">{t("addPlant.photoCounter", { count: selectedPhotos.length, max: maxSelectedPhotos })}</p>
+          <p className="mt-2 text-sm font-bold leading-5 text-[#7a6f61]">{photoCountLabel(selectedPhotos.length, selectedPhotos.length, locale)}</p>
           <div className="mt-5 h-1 overflow-hidden rounded-full bg-[#e8ddce]" aria-hidden="true">
             <div className="analysis-progress-bar h-full w-1/2 rounded-full bg-[#7cab73]" />
           </div>
@@ -1335,14 +1346,20 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
     isRecoveryEligible: rescueEntryActive,
     speciesLearningState
   });
+  const uncertain = speciesStillLearning || isLowConfidenceAnalysis;
   const confirmationTitle = confirmationPresentation.titleKey ? t(confirmationPresentation.titleKey) : confirmationPresentation.titleText ?? displayCommonName;
+  const locationText = roomId && positionInRoom ? selectedRoomName + " · " + t(`homeContext.position.${positionInRoom}` as never) : selectedRoomName;
+  const summaryText = analysis?.summary?.[locale]?.trim();
+  const observation = summaryText?.match(/^.{1,155}?[.!?](?=\s|$)/)?.[0] || summaryText;
   const conditionSummary =
     analysis?.condition === "needs_attention"
       ? {
           title: t("addPlant.conditionHighTitle"),
           text: t("addPlant.conditionHighText")
         }
-      : analysis?.condition === "check_soon"
+      : analysis?.condition === "unknown"
+        ? { title: locale === "ru" ? "Состояние пока неясно" : "Condition unclear", text: t("addPlant.lowConfidenceText") }
+        : analysis?.condition === "check_soon"
         ? {
             title: t("addPlant.conditionCheckTitle"),
             text: t("addPlant.conditionCheckText")
@@ -1353,6 +1370,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           };
 
   const openPicker = (picker: ConfirmationPicker) => {
+    pickerSnapshot.current = {homeId, roomId, roomKey, positionInRoom};
     setActivePicker(picker);
   };
 
@@ -1586,25 +1604,11 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             </p>
           ) : null}
           {coverPhoto ? (
-            <div className={step === "confirm" ? "relative mt-1 h-64 overflow-hidden rounded-[24px] bg-[#dde8dc]" : "relative mt-1 h-48 overflow-hidden rounded-[24px] bg-[#dde8dc]"}>
+            <div className={step === "confirm" && !isTechnicalAnalysisFailure ? "relative mt-1 h-[clamp(96px,14dvh,136px)] overflow-hidden rounded-[24px] bg-[#dde8dc]" : "relative mt-1 h-48 overflow-hidden rounded-[24px] bg-[#dde8dc]"}>
               <PhotoImage src={coverPhoto.url} alt={t("photos.photoAlt")} className="h-full w-full object-cover" />
             </div>
           ) : null}
-          {step === "confirm" && isTechnicalAnalysisFailure ? (
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setStep("review")} className="min-h-10 rounded-[16px] bg-white/75 px-2 text-xs font-extrabold text-[#5f594f]">
-                {t("addPlant.backToPhotos")}
-              </button>
-              <button type="button" onClick={retryAnalysis} className="min-h-10 rounded-[16px] bg-[#ddf2dc] px-2 text-xs font-extrabold text-[#2d7a4f]">
-                {t("addPlant.retryAnalysis")}
-              </button>
-            </div>
-          ) : null}
-          {analysisFailed ? (
-            <p className="mt-4 rounded-[18px] bg-[#fff1d8] p-3 text-sm font-bold leading-5 text-[#8a6230]">
-              {restoreMessage === "analysis_interrupted" ? t("addPlant.analysisInterrupted") : t("addPlant.analysisFailed")}
-            </p>
-          ) : null}
+
           {submitError ? (
             <div className="mt-4 rounded-[18px] bg-[#fdeaf0] p-3 text-sm font-bold leading-5 text-[#9b2c3e]">
               <p>{submitError}</p>
@@ -1645,83 +1649,36 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           {step === "confirm" && isTechnicalAnalysisFailure ? (
             <div className="pt-5">
               <div className="rounded-[22px] bg-[#fff1d8] p-4">
-                <h3 className="font-rounded text-2xl font-black leading-tight text-ink">{t("addPlant.technicalFailureTitle")}</h3>
+                <h3 className="font-rounded text-2xl font-black leading-tight text-ink">{restoreMessage === "analysis_interrupted" ? t("addPlant.analysisInterrupted") : t("addPlant.technicalFailureTitle")}</h3>
                 <p className="mt-2 text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.technicalFailureText")}</p>
                 {process.env.NODE_ENV !== "production" && analysisErrorCode ? (
                   <p className="mt-3 rounded-[14px] bg-white/65 p-3 text-left text-[11px] font-bold leading-5 text-[#5f594f]">analysis error: {analysisErrorCode}</p>
                 ) : null}
               </div>
-              <div className="mt-5 grid gap-2">
-                <div className="rounded-[20px] bg-white/70 p-3">
-                  <p className="text-xs font-bold uppercase text-[#a09a90]">{t("addPlant.nickname")}</p>
-                  {isEditingNickname ? (
-                    <div className="mt-2">
-                      <input
-                        ref={nicknameInputRef}
-                        value={nicknameDraft}
-                        onChange={(event) => setNicknameDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") {
-                            event.preventDefault();
-                            saveNicknameEdit();
-                          }
-                          if (event.key === "Escape") {
-                            event.preventDefault();
-                            cancelNicknameEdit();
-                          }
-                        }}
-                        className="min-h-12 w-full rounded-[18px] bg-[#fffaf3] px-4 text-base font-extrabold text-[#3f3b35] outline-none ring-2 ring-[#ddf2dc]"
-                      />
-                      <div className="mt-2 grid grid-cols-2 gap-2">
-                        <button type="button" onClick={saveNicknameEdit} className="min-h-10 rounded-[16px] bg-[#ddf2dc] px-3 text-sm font-extrabold text-[#2d7a4f]">
-                          {t("addPlant.saveNickname")}
-                        </button>
-                        <button type="button" onClick={cancelNicknameEdit} className="min-h-10 rounded-[16px] bg-white/80 px-3 text-sm font-extrabold text-[#777167]">
-                          {t("plantDetail.cancel")}
-                        </button>
-                      </div>
-                      {isConfirmingNicknameRegeneration ? (
-                        <div className="mt-3 rounded-[16px] bg-[#fff8e8] p-3">
-                          <p className="text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.nicknameEmptyPrompt")}</p>
-                          <button type="button" onClick={generateReplacementNickname} className="mt-2 min-h-10 rounded-[16px] bg-[#ddf2dc] px-3 text-sm font-extrabold text-[#2d7a4f]">
-                            {t("addPlant.generateNickname")}
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <div className="mt-1 flex items-center justify-between gap-3">
-                      <p className="font-rounded text-xl font-extrabold text-[#3f3b35]">{homeName || ensureSuggestedNickname()}</p>
-                      <button type="button" onClick={startNicknameEdit} className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
-                        {t("addPlant.rename")}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
+                <button type="button" onClick={() => setStep("review")} className="mt-4 min-h-11 w-full rounded-[16px] bg-white/80 text-sm font-extrabold text-[#5f594f]">
+                  {locale === "ru" ? "Изменить фотографии" : "Edit photos"}
+                </button>
             </div>
           ) : step === "confirm" ? (
             <div className="pt-5">
               <h3 className="font-rounded text-[30px] font-black leading-tight text-ink">{confirmationTitle}</h3>
               {displayScientificName ? <p className="mt-1 text-sm italic leading-5 text-[#8e867b]">{displayScientificName}</p> : null}
-              {confirmationPresentation.speciesDescriptionKey ? (
-                <p className="mt-2 text-sm font-bold leading-5 text-[#7a7166]">{t(confirmationPresentation.speciesDescriptionKey)}</p>
-              ) : null}
+
               {rescueEntryActive ? (
                 <div className="mt-4 rounded-[22px] bg-[#fff8e8] p-4">
                   <p className="font-rounded text-lg font-extrabold text-[#8a6230]">{t("addPlant.rescueEntryTitle")}</p>
                   <p className="mt-2 text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.rescueEntryText")}</p>
                   {confirmationPresentation.speciesDescriptionKey ? <p className="mt-2 text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.recoverySpeciesStillLearning")}</p> : null}
                 </div>
-              ) : isLowConfidenceAnalysis && !speciesStillLearning ? (
+              ) : uncertain ? (
                 <div className="mt-4 rounded-[20px] bg-[#fff8e8] p-3">
                   <p className="font-rounded text-lg font-extrabold text-[#8a6230]">{t("addPlant.lowConfidenceTitle")}</p>
                   <p className="mt-1 text-sm font-bold leading-5 text-[#7a623d]">{t("addPlant.lowConfidenceText")}</p>
                 </div>
               ) : null}
-              {confirmationPresentation.showConditionSummary ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] p-3">
+              {confirmationPresentation.showConditionSummary && (!uncertain || analysis?.condition === "needs_attention" || analysis?.condition === "check_soon") ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] p-3">
                 <p className="font-rounded text-lg font-extrabold text-[#2d7a4f]">{conditionSummary.title}</p>
-                <p className="mt-1 text-sm font-bold leading-5 text-[#5f594f]">{conditionSummary.text}</p>
+                <p className="mt-1 line-clamp-3 text-sm font-bold leading-5 text-[#5f594f]">{observation || conditionSummary.text}</p>
               </div> : null}
               <div className="mt-5 grid gap-2">
                 <div className="rounded-[20px] bg-white/70 p-3">
@@ -1784,9 +1741,9 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   {!homeId ? <p className="mt-2 text-[13px] font-medium leading-5 text-[#7a7166]">{t("homeContext.weatherHint")}</p> : null}
                 </button>
                 <button type="button" onClick={() => openPicker("room")} className="rounded-[28px] bg-white/80 p-4 text-left">
-                  <p className="text-xs font-bold uppercase text-[#a09a90]">{t("homeContext.room")}</p>
+                  <p className="text-xs font-bold uppercase text-[#a09a90]">{locale === "ru" ? "Комната и место" : "Room and spot"}</p>
                   <div className="mt-2 flex items-center justify-between gap-3">
-                    <p className="text-[18px] font-extrabold leading-6 text-[#3f3b35]">{selectedRoomName}</p>
+                    <p className="min-w-0 break-words text-[17px] font-extrabold leading-6 text-[#3f3b35]">{locationText}</p>
                     <span className="shrink-0 text-sm font-extrabold text-[#2d7a4f]">
                       {roomId || roomKey ? t("addPlant.change") : t("addPlant.select")}
                     </span>
@@ -1869,7 +1826,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
               ) : null}
               {analysis ? <div className="mt-4 rounded-[20px] bg-[#edf8ed] p-3">
                 <p className="font-rounded text-lg font-extrabold text-[#2d7a4f]">{conditionSummary.title}</p>
-                <p className="mt-1 text-sm font-bold leading-5 text-[#5f594f]">{conditionSummary.text}</p>
+                <p className="mt-1 text-sm font-bold leading-5 text-[#5f594f]">{observation || conditionSummary.text}</p>
               </div> : null}
               <label className="mt-4 block text-sm font-extrabold text-[#4f4940]">
                 {t("addPlant.nickname")}
@@ -1885,7 +1842,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
               </label>
               <div className="mt-4">
                 <p className="mb-2 text-sm font-extrabold text-[#4f4940]">{t("plantDetail.location")}</p>
-                <RoomPicker value={roomKey} onChange={setRoomKey} />
+                <button type="button" className="mt-2 min-h-12 w-full rounded-[18px] bg-white/80 px-4 text-left font-bold" onClick={() => openPicker("room")}>{selectedHomeName} · {locationText}</button>
               </div>
             </>
           )}
@@ -1907,7 +1864,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
               ? t("addPlant.saving")
               : isTechnicalAnalysisFailure && step === "confirm"
                 ? t("addPlant.retryAnalysis")
-                : t(confirmationPresentation.primaryActionKey)}
+                : t("addPlant.save")}
           </button>
           <button
             type="button"
@@ -1915,7 +1872,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             disabled={isSaving}
             className="mt-2 min-h-12 w-full rounded-[18px] px-4 text-sm font-extrabold text-[#777167] disabled:opacity-50"
           >
-            {step === "confirm" ? isTechnicalAnalysisFailure ? t("addPlant.manualEntry") : t("addPlant.refineDetails") : t("plantDetail.cancel")}
+            {step === "confirm" ? isTechnicalAnalysisFailure ? t("addPlant.manualEntry") : uncertain ? (locale === "ru" ? "Указать вид вручную" : "Enter species manually") : t("addPlant.refineDetails") : t("plantDetail.cancel")}
           </button>
         </div>
       </div>
@@ -1949,7 +1906,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   setHomeId(value.homeId);
                   setRoomId(value.roomId);
                   setRoomKey(value.roomId);
-                  setPositionInRoom(value.positionInRoom);
+                  setPositionInRoom(value.roomId === roomId && value.homeId === homeId ? value.positionInRoom : undefined);
                 }}
               />
             </div>
@@ -1960,6 +1917,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
                   onChange={(value) => {
                     setRoomKey(value);
                     setRoomId(undefined);
+                    setPositionInRoom(undefined);
                     setActivePicker(null);
                   }}
                 />
@@ -1987,7 +1945,16 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             </button>
             <button
               type="button"
-              onClick={() => setActivePicker(null)}
+              onClick={() => {
+                const original = pickerSnapshot.current;
+                if (original) {
+                  setHomeId(original.homeId);
+                  setRoomId(original.roomId);
+                  setRoomKey(original.roomKey);
+                  setPositionInRoom(original.positionInRoom);
+                }
+                setActivePicker(null);
+              }}
               className="mt-2 min-h-12 w-full rounded-[18px] px-4 text-sm font-extrabold text-[#777167]"
             >
               {t("plantDetail.cancel")}

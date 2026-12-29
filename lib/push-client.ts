@@ -416,3 +416,17 @@ export async function sendTestCareNotification(locale: string) {
     throw new PushSetupError("test_notification_failed", payload.error ?? "push_test_failed", "completed", response.status);
   }
 }
+
+export async function accountReminderSettings(enabled?: boolean): Promise<{
+  enabled: boolean; partial: boolean; time: string; start: string; end: string;
+}> {
+  const token = await getSessionToken();
+  const response = await fetch("/api/push/settings", {
+    method: enabled === undefined ? "GET" : "POST",
+    headers: {authorization: `Bearer ${token}`, "content-type":"application/json"},
+    body: enabled === undefined ? undefined : JSON.stringify({enabled}),
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error("account_settings_failed");
+  return response.json();
+}

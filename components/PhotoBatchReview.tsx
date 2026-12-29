@@ -18,7 +18,7 @@ export function PhotoBatchReview({
   emptyTitle,
   emptyText,
   limitReachedText,
-  maxPhotos,
+  maxPhotos, countLabel,
   onPhotosChange,
   onAddMore,
   onDiscardPhoto,
@@ -36,6 +36,7 @@ export function PhotoBatchReview({
   emptyText?: string;
   limitReachedText?: string;
   maxPhotos?: number;
+  countLabel?: string;
   onPhotosChange?: (photos: PendingPhotoUpload[]) => void;
   onAddMore?: () => void;
   onDiscardPhoto?: (photo: PendingPhotoUpload) => void;
@@ -176,7 +177,7 @@ export function PhotoBatchReview({
         <h2 className="font-rounded text-2xl font-extrabold text-ink">{t("photos.review")}</h2>
         {typeof maxPhotos === "number" ? (
           <p className="mt-1 text-sm font-extrabold leading-5 text-[#7a7166]">
-            {t("addPlant.photoCounter", { count: photos.length, max: maxPhotos })}
+            {countLabel ?? t("addPlant.photoCounter", { count: photos.length, max: maxPhotos })}
           </p>
         ) : null}
         {rejectedCount > 0 ? (

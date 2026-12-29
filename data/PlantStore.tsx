@@ -13,8 +13,7 @@ import { calculateSoilCheckCareResolution, nextSoilCheckAfterWatering } from "@/
 import { baselineMilestoneType, findExistingBaselineMilestone } from "@/lib/care-baseline";
 import { soilCheckActionKey } from "@/lib/care-action-idempotency";
 import { compareMilestonesNewestFirst } from "@/lib/milestone-dates";
-import { shouldEnableRemindersForNewPlant } from "@/lib/new-plant-reminders";
-import { getNotificationSupport } from "@/lib/push-client";
+
 import { getCachedHomeWeatherContext } from "@/lib/weather-context";
 import {
   activeFollowUpsForPlant,
@@ -312,12 +311,6 @@ function builtInRoomExists(name: string) {
   );
 }
 
-function resolveWithTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T) {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), timeoutMs))
-  ]);
-}
 
 function localizedResultSummary(value: PlantFollowUp["summary"], locale: "en" | "ru") {
   return locale === "ru" ? value?.ru ?? value?.en ?? null : value?.en ?? value?.ru ?? null;
@@ -995,46 +988,6 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
           ]
         }));
 
-        void resolveWithTimeout(
-          getNotificationSupport()
-            .then((support) =>
-              shouldEnableRemindersForNewPlant(support.state, {
-                careNotificationsEnabled: support.careNotificationsEnabled
-              })
-            )
-            .catch((reminderError) => {
-              console.info("new_plant_reminder_default_check_failed", {
-                plantId: plant.id,
-                message: reminderError instanceof Error ? reminderError.message : "Unknown error"
-              });
-              return false;
-            }),
-          1200,
-          false
-        ).then(async (shouldEnablePlantReminders) => {
-          if (!shouldEnablePlantReminders) {
-            return;
-          }
-
-          try {
-            await repositories.plants.updateRecommendationState(plant.id, {
-              status: plant.status,
-              nextAction: plant.nextAction ?? null,
-              nextCheckAt: plant.nextCheckAt ?? null,
-              notificationEnabled: true
-            });
-            setState((current) => ({
-              ...current,
-              plants: current.plants.map((item) => (item.id === plant.id ? { ...item, notificationEnabled: true } : item))
-            }));
-            console.info("new_plant_reminders_enabled", { plantId: plant.id });
-          } catch (reminderError) {
-            console.info("new_plant_reminders_enable_failed", {
-              plantId: plant.id,
-              message: reminderError instanceof Error ? reminderError.message : "Unknown error"
-            });
-          }
-        });
 
         return plant.id;
       } catch (error) {
