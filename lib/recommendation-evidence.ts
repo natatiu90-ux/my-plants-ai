@@ -35,7 +35,7 @@ export function evidenceRank(text: string) {
 }
 
 export function rankedEvidence(items: string[]) {
-  return [...new Set(items.map(item => item.trim()).filter(Boolean))].sort((a,b) => evidenceRank(b)-evidenceRank(a));
+  return Array.from(new Set(items.map(item => item.trim()).filter(Boolean))).sort((a,b) => evidenceRank(b)-evidenceRank(a));
 }
 
 export function nonWaterAdvice(text: string) {
