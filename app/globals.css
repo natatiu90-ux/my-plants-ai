@@ -103,3 +103,8 @@ input[type="time"],
     animation: none;
   }
 }
+
+/* Keep the feed mounted at its scroll position, outside page focus and navigation. */
+main:has(> [data-add-plant-page]) > :not([data-add-plant-page]) {
+  visibility: hidden;
+}

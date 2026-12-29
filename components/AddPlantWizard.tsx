@@ -4,7 +4,7 @@ import { requestPlantAnalysis } from "@/lib/plant-analysis-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, X } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { usePlantStore } from "@/data/PlantStore";
 import { clearAddPlantDraft, createAddPlantDraftId, createAnalysisRequestId, loadAddPlantDraft, saveAddPlantDraft, type AddPlantDraft } from "@/lib/add-plant-draft";
@@ -1583,28 +1583,28 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#1c1c1e]/20 px-0 backdrop-blur-[2px] sm:items-center sm:px-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[#fffaf3] shadow-[0_20px_60px_rgba(0,0,0,0.16)] sm:h-auto sm:max-h-[90dvh] sm:max-w-[390px] sm:rounded-[28px]"
-      >
-        <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-3 pt-[calc(env(safe-area-inset-top)+20px)] sm:pt-5">
-          <h2 className="font-rounded text-2xl font-extrabold text-ink">{t("addPlant.title")}</h2>
-          {step === "confirm" || step === "details" ? (
-            <button type="button" onClick={cancelAddPlant} aria-label={t("settings.close")} className="flex size-11 items-center justify-center rounded-2xl bg-white text-[#7d776b]">
-              <X aria-hidden="true" size={18} />
-            </button>
-          ) : null}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+    <section data-add-plant-page aria-labelledby="add-plant-title" className="fixed inset-0 z-40 h-[100dvh] bg-cream">
+      <div className="mx-auto flex h-full w-full max-w-[430px] flex-col">
+        <header className="grid shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 px-5 pb-4 pt-[max(32px,env(safe-area-inset-top))]">
+          <button
+            type="button"
+            onClick={() => setStep("review")}
+            disabled={isSaving}
+            aria-label={t("addPlant.backToPhotos")}
+            className="flex size-11 items-center justify-center rounded-[15px] bg-white/85 text-[#7d776b] shadow-[0_1px_8px_rgba(0,0,0,0.07)] disabled:opacity-50"
+          >
+            <ArrowLeft aria-hidden="true" size={20} />
+          </button>
+          <h1 id="add-plant-title" className="text-center font-rounded text-[22px] font-black leading-tight text-ink">{t("addPlant.title")}</h1>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4">
           {isPlantSaveDebugEnabled && step === "confirm" ? (
             <p className="mb-3 inline-flex rounded-full bg-[#1f2937] px-3 py-1 text-[11px] font-black uppercase tracking-[0.08em] text-white">
               PLANT SAVE DEBUG ON
             </p>
           ) : null}
           {coverPhoto ? (
-            <div className={step === "confirm" && !isTechnicalAnalysisFailure ? "relative mt-1 h-[min(120px,18dvh)] overflow-hidden rounded-[24px] bg-[#dde8dc]" : "relative mt-1 h-48 overflow-hidden rounded-[24px] bg-[#dde8dc]"}>
+            <div className={step === "confirm" && !isTechnicalAnalysisFailure ? "relative h-[168px] overflow-hidden rounded-[24px] bg-[#dde8dc]" : "relative h-48 overflow-hidden rounded-[24px] bg-[#dde8dc]"}>
               <PhotoImage src={coverPhoto.url} alt={t("photos.photoAlt")} className="h-full w-full object-cover" />
             </div>
           ) : null}
@@ -1753,9 +1753,6 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
             </div>
           ) : (
             <>
-              <button type="button" onClick={() => setStep("review")} className="mt-2 min-h-10 rounded-[16px] bg-white/75 px-3 text-sm font-extrabold text-[#5f594f]">
-                {t("addPlant.backToPhotos")}
-              </button>
               {selectedPhotos.length > 1 ? (
                 <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                   {selectedPhotos.map((photo) => (
@@ -1848,7 +1845,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           )}
           {(step === "confirm" || analysisFailed) ? <AnalysisPerformancePanel summary={performanceSummary} /> : null}
         </div>
-        <div className="shrink-0 border-t border-[#efe6d8] bg-[#fffaf3] px-5 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-3">
+        <div className="shrink-0 bg-cream px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
           <button
             type="button"
             onClick={
@@ -1962,6 +1959,6 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
