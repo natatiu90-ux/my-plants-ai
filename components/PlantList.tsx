@@ -16,7 +16,7 @@ export function PlantList({ rows }: { rows: HomeRow[] }) {
         const cover = getCoverPhoto(row.plant.id);
         return (
           <Fragment key={row.plant.id}>
-            {index === later && <h2 className="-mb-3 pt-1 font-rounded text-[23px] font-extrabold text-ink">{locale === "ru" ? "Позже" : "Later"}</h2>}
+            {index === later && <h2 className="-mb-3 pt-1 font-rounded text-xl font-extrabold leading-[26px] text-ink">{locale === "ru" ? "Позже" : "Later"}</h2>}
             <PlantCard row={row} coverPhotoUrl={cover?.thumbnailUrl ?? cover?.url ?? "/plants/martha.png"} />
           </Fragment>
         );

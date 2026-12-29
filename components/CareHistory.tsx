@@ -13,7 +13,7 @@ export function CareHistory({ events, onAddEvent }: { events: PlantTimelineEvent
   return (
     <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
       <div className="mb-3 flex min-w-0 items-center justify-between gap-2 px-1">
-        <h2 className="min-w-0 flex-1 font-rounded text-xl font-extrabold leading-6 text-ink">{t("plantDetail.story")}</h2>
+        <h2 className="min-w-0 flex-1 font-rounded text-xl font-extrabold leading-[26px] text-ink">{t("plantDetail.story")}</h2>
         {onAddEvent ? (
           <button
             type="button"

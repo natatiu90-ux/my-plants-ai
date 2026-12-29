@@ -24,7 +24,7 @@ export function PhotoGallery({
   return (
     <section className="mt-4 rounded-[28px] bg-[#fffaf3] p-4 shadow-soft">
       <div className="mb-3 flex min-w-0 items-center justify-between gap-2 px-1">
-        <h2 className="min-w-0 flex-1 truncate font-rounded text-xl font-extrabold text-ink">{t("photos.title")}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-rounded text-xl font-extrabold leading-[26px] text-ink">{t("photos.title")}</h2>
         {onAddPhoto ? (
           <button type="button" onClick={onAddPhoto} className="flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#ddf2dc] px-3 text-sm font-extrabold text-[#2d7a4f]">
             <Plus aria-hidden="true" size={16} />
