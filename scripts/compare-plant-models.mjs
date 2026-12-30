@@ -77,7 +77,12 @@ async function call(kind,sample,image) {
     if(!r.ok)return {...meta,error:'api_error',code:String(json.error?.code??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,45),param:String(json.error?.param??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,55)};
     const value=json.choices?.[0]?.message?.content??json.output?.flatMap(m=>m.content??[]).find(c=>c.type==='output_text')?.text;
     let a;try{a=JSON.parse(value)}catch{return {...meta,error:'invalid_json',length:value?.length,finish:json.status,reason:json.incomplete_details?.reason}}
-    if(!valid(a,sample.schema.schema))return {...meta,error:'schema',bad:Object.keys(sample.schema.schema.properties).filter(k=>!(k in a)||!valid(a[k],sample.schema.schema.properties[k]))};
+    if(!valid(a,sample.schema.schema)){
+      const props=sample.schema.schema.properties;
+      const bad=Object.keys(props).filter(k=>!Object.hasOwn(a,k)||!valid(a[k],props[k]));
+      const sub=Object.keys(props.aboutSpecies?.properties||{}).filter(k=>!Object.hasOwn(a.aboutSpecies||{},k)||!valid(a.aboutSpecies[k],props.aboutSpecies.properties[k]));
+      return {...meta,error:'schema',bad,sub,answer:bad.some(k=>['summary','visibleObservations','careRightNow','plantStatus','nextAction'].includes(k))?undefined:a};
+    }
     return {...meta,ok:true,model:json.model,provider:json.provider,answer:a};
   }catch(e){return {kind,error:e.name==='TimeoutError'?'timeout':'transport',ms:elapsed()}}
 }
@@ -129,13 +134,13 @@ async function live(){
       const snippet=t=>String(t??'').replace(/https?:\S+|\S+@\S+|[\da-f-]{24,}/gi,'…').slice(0,160);
       console.log('PLANT_BENCH result '+JSON.stringify({index:i,...meta,...(answer?{status:answer.plantStatus,action:answer.nextAction,summary:snippet(answer.summary?.ru),seen:answer.visibleObservations.slice(0,2).map(o=>snippet(o.ru)),advice:answer.careRightNow.slice(0,2).map(o=>snippet(o.action?.ru))}:{})}));
     }
-    return rows.every(r=>r.ok);
+    return rows.every(r=>r.ok||r.answer);
   }
   // A single real pair validates both schema implementations before the remaining calls.
-  if(!await pair(0))return;
+  await pair(0);
   for(let i=1;i<10;i+=2){
     const ok=await Promise.all([i,i+1].filter(j=>j<10).map(pair));
-    if(!ok.some(Boolean))break;
+    if(!ok.some(Boolean)&&i>=3)break;
   }
 }
 await live().catch(e=>{console.log('PLANT_BENCH stopped', ['config','baseline','fixtures','plants','path','history','photo'].includes(e.message)?e.message:'unexpected');process.exitCode=1});
