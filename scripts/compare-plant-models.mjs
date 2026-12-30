@@ -52,7 +52,7 @@ function request(kind,prompt,schema,image) {
   }:{
     model,store:false,max_output_tokens:limit,
     input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_image',image_url:image}]}],
-    reasoning:{effort:kind==='openai'?config.reasoningEffort:'low'},
+    reasoning:{effort:kind==='openai'?config.reasoningEffort:'none'},
     text:{format,...(kind==='openai'?{verbosity:config.responseVerbosity}:{})}
   };
   return {url:base+(gateway?'/chat/completions':'/responses'),key,body};
@@ -76,8 +76,8 @@ async function call(kind,sample,image) {
     const meta={kind,http:r.status,ms:elapsed(),...cost(kind,json.usage??{},now)};
     if(!r.ok)return {...meta,error:'api_error',code:String(json.error?.code??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,45),param:String(json.error?.param??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,55)};
     const value=json.choices?.[0]?.message?.content??json.output?.flatMap(m=>m.content??[]).find(c=>c.type==='output_text')?.text;
-    let a;try{a=JSON.parse(value)}catch{return {...meta,error:'invalid_json'}}
-    if(!valid(a,sample.schema.schema))return {...meta,error:'schema'};
+    let a;try{a=JSON.parse(value)}catch{return {...meta,error:'invalid_json',length:value?.length,finish:json.status,reason:json.incomplete_details?.reason}}
+    if(!valid(a,sample.schema.schema))return {...meta,error:'schema',bad:Object.keys(sample.schema.schema.properties).filter(k=>!(k in a)||!valid(a[k],sample.schema.schema.properties[k]))};
     return {...meta,ok:true,model:json.model,provider:json.provider,answer:a};
   }catch(e){return {kind,error:e.name==='TimeoutError'?'timeout':'transport',ms:elapsed()}}
 }
@@ -123,7 +123,7 @@ async function live(){
     if(!blob||blob.size>10485760)throw Error('photo');
     const photo=encode(await sharp(Buffer.from(await blob.arrayBuffer())).rotate().resize(1200,1200,{fit:'inside',withoutEnlargement:true}).jpeg({quality:82}).toBuffer());
     const sample=contract({currentCommonName:p.species_name,currentScientificName:p.scientific_name,recentCareEvents:JSON.stringify({today:date,currentSoil:null,milestones:care}),photoTypes:[f.photo_type]});
-    const rows=await Promise.all((i%2?[kind,'openai']:['openai',kind]).map(k=>call(k,sample,photo)));
+    const rows=await Promise.all((i===0?[kind]:i%2?[kind,'openai']:['openai',kind]).map(k=>call(k,sample,photo)));
     for(const {answer,...meta} of rows){
       // Report bounded, anonymous plant advice only, no account labels, photos or paths.
       const snippet=t=>String(t??'').replace(/https?:\S+|\S+@\S+|[\da-f-]{24,}/gi,'…').slice(0,160);
