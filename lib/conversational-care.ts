@@ -1,3 +1,4 @@
+import { conversationV4 } from "./preview-memory";
 import { evidenceRank, nonWaterAdvice, positiveClauses, rankedEvidence } from "./recommendation-evidence";
 import { translated } from "./analysis-locale";
 import { toDateKey } from "./date-format";
@@ -227,6 +228,8 @@ export function deriveConversationalCareState(input: {
   }
 
   const raw = analysis.rawResult;
+  const v4 = !raw?.comparisonNotice && conversationV4(analysis, locale);
+  if (v4) return v4;
   const rawSeverity = severity(raw);
   const visualConcern = hasMeaningfulConcern(raw);
   const status = raw?.plantStatus;

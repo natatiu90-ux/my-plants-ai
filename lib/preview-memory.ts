@@ -1,0 +1,87 @@
+import type {PlantAnalysisRecord, PlantHypothesis} from "@/types/plant"
+import type {ConversationalCareState} from "./conversational-care"
+
+export type Decision={status:string;summary:string;now:string;watch:string;days:number}
+type Item={code:string;label:string;result:Decision;follow:boolean}
+export type Turn={base:Decision;items:Item[];id?:string;q?:string;why?:string;guide?:string;photo?:string}
+type Fact={question:string;answer:string;at:number;follow:boolean}
+type Memory={analysis:string;at:number;turn:Turn;choice?:string;facts:Fact[]}
+const day=86400000
+const enabled=()=>process.env.NEXT_PUBLIC_CARE_V4==="1"
+const key=(owner:string,plant:string)=>"plants.preview.v4."+JSON.stringify([owner,plant])
+const marker=Symbol("preview memory")
+type Source={id:string;plantId:string;createdAt:string}
+function read(owner:string,plant:string,now:number):Memory|undefined {
+  if(!enabled()||!owner||!plant)return
+  try {
+    const k=key(owner,plant)
+    const m=JSON.parse(localStorage.getItem(k)||"null") as Memory|null
+    if(!m)return
+    if(!Number.isFinite(m.at)||now-m.at>=30*day||!Array.isArray(m.facts)||!Array.isArray(m.turn?.items)){
+      localStorage.removeItem(k)
+      return
+    }
+    return {...m,facts:m.facts.filter(f=>f.at<=now&&now-f.at<14*day).slice(-4)}
+  } catch {return}
+}
+export function withoutTurn(raw:unknown){
+  if(!raw||typeof raw!=="object"||!("previewCare" in raw))return raw
+  const {previewCare,...clean}=raw
+  return clean
+}
+export function remember(owner:string,a:Source,raw:unknown,now=Date.now()){
+  if(!enabled()||!owner||!raw||typeof raw!=="object")return
+  const data=raw as {previewCare?:Turn;checkinResult?:string}
+  const turn=data.previewCare
+  const at=Date.parse(a.createdAt)
+  if(!turn||!Number.isFinite(at)||data.checkinResult==="unclear")return
+  const previous=read(owner,a.plantId,now)
+  if(previous&&(previous.analysis===a.id||previous.at>at))return
+  const facts=previous?.facts??[]
+  const duplicate=facts.some(f=>f.question===turn.q)
+  const memory:Memory={analysis:a.id,at,turn:duplicate?{base:turn.base,items:[]}:turn,facts}
+  try {localStorage.setItem(key(owner,a.plantId),JSON.stringify(memory))} catch { /* Optional in private mode */ }
+}
+// Symbol survives object spreads but never appears in JSON or repository writes.
+export function project(owner:string,a:PlantAnalysisRecord,now=Date.now()){
+  const m=read(owner,a.plantId,now)
+  return m&&m.analysis===a.id&&now-m.at<14*day?{...a,[marker]:m}:a
+}
+function memory(a?:Source):Memory|undefined{
+  return enabled()?(a as (Source & {[marker]?:Memory})|undefined)?.[marker]:undefined
+}
+export function contextV4(a?:Source){
+  const m=memory(a)
+  return m?.facts.length?{plantMemory:m.facts}:{}
+}
+const special=[["unsure","Не уверена"],["other","Другое"],["skip","Пропустить"]]
+export function answerV4(owner:string,a:Source|undefined,payload:string,now=Date.now()){
+  const m=a&&read(owner,a.plantId,now)
+  if(!a||!m||m.analysis!==a.id||m.choice||!m.turn.id||!m.turn.q||now-m.at>=14*day)throw Error("Expired question")
+  const item=m.turn.items.find(x=>payload===m.turn.id+":"+x.code)
+  const code=item?.code??special.find(([k])=>payload===m.turn.id+":"+k)?.[0]
+  if(!code)throw Error("Invalid choice")
+  if(item)m.facts.push({question:m.turn.q,answer:item.label,at:now,follow:item.follow})
+  localStorage.setItem(key(owner,a.plantId),JSON.stringify({...m,choice:code,facts:m.facts.slice(-4)}))
+}
+function selected(m:Memory){return m.turn.items.find(x=>x.code===m.choice)?.result??m.turn.base}
+export function escalation(a:Source|undefined,now:Date){
+  const m=memory(a)
+  if(!m||now.getTime()-m.at>=day)return
+  const d=selected(m)
+  if(d.now&&(d.status==="action_needed"||d.status==="needs_attention"))return d.status
+}
+export function conversationV4(a:Source,locale:string):ConversationalCareState|undefined{
+  const m=memory(a)
+  if(!m||locale!=="ru")return
+  const t=m.turn,d=selected(m)
+  const hint=m.choice==="unsure"?t.guide:m.choice==="other"?t.photo:""
+  const question=!m.choice&&t.q&&t.id?{
+    hypothesis:"preview_v4" as PlantHypothesis,question:t.q,reason:t.why||"",
+    options:[...t.items.map(x=>[x.code,x.label]),...special].map(([code,label])=>({label,status:"unknown" as const,result:t.id+":"+code}))
+  }:null
+  return {enabled:true,reason:question?"clarification_needed":"known_problem",question,
+    goodNews:d.status==="healthy"?d.summary:null,concern:d.status==="healthy"?null:d.summary,
+    caution:[hint,d.watch,d.days?"Повторная проверка через "+d.days+" дн.":""].filter(Boolean).join(" ")||null,
+    todayActions:d.now?[d.now]:[],guidedAction:null}
+}

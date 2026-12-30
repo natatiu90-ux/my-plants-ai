@@ -1,5 +1,6 @@
 "use client";
 
+import { project, remember, withoutTurn, answerV4 } from "@/lib/preview-memory";
 import type { User } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, toDateKey } from "@/lib/date-format";
@@ -573,14 +574,16 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
     [allEffectivePhotoFollowUps]
   );
 
+  const [memoryVersion, invalidateMemory] = useState(0);
+  const projected = useMemo(() => state.analyses.map(a => project(user?.id ?? "", a)), [state.analyses, user?.id, memoryVersion]);
   const getPlantAnalysis = useCallback(
-    (plantId: string) => state.analyses.find((analysis) => analysis.plantId === plantId),
-    [state.analyses]
+    (plantId: string) => projected.find((analysis) => analysis.plantId === plantId),
+    [projected]
   );
 
   const getPlantAnalyses = useCallback(
-    (plantId: string) => state.analyses.filter((analysis) => analysis.plantId === plantId),
-    [state.analyses]
+    (plantId: string) => projected.filter((analysis) => analysis.plantId === plantId),
+    [projected]
   );
 
   const getCurrentRecommendationRevision = useCallback(
@@ -944,7 +947,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             summaryRu: analysis.summary?.ru,
             recommendations: analysis.recommendations,
             rawResult: {
-              ...(analysis.rawResult && typeof analysis.rawResult === "object" ? analysis.rawResult : {}),
+              ...(analysis.rawResult && typeof analysis.rawResult === "object" ? withoutTurn(analysis.rawResult) as object : {}),
               recommendationContextBaseline: buildRecommendationContextSnapshot({
                 plant, homes: latestStateRef.current.homes, rooms: latestStateRef.current.rooms,
                 milestones: [milestone, ...(wateringMilestone ? [wateringMilestone] : [])],
@@ -953,6 +956,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             },
             model: analysis.model
           }));
+          if (analysisRecord) remember(repositories.userId, analysisRecord, analysis.rawResult);
           const followUpReason = reasonForAnalysis(plant, analysis.rawResult);
           if (followUpReason && !repositories.followUps.usesPhotoHistory) {
             try {
@@ -1500,10 +1504,11 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         summaryEn: input.summary?.en,
         summaryRu: input.summary?.ru,
         recommendations: input.recommendations,
-        rawResult: input.rawResult,
+        rawResult: withoutTurn(input.rawResult),
         model: input.model
       });
 
+      remember(repositories.userId, analysisRecord, input.rawResult);
       const latestState = latestStateRef.current;
       const previousPlant = latestState.plants.find((plant) => plant.id === plantId);
       const previousAnalysis = latestState.analyses.find((analysis) => analysis.plantId === plantId);
@@ -1746,6 +1751,11 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
         throw new Error("Plant collection is not ready.");
       }
 
+      if (String(hypothesis) === "preview_v4") {
+        answerV4(repositories.userId, latestStateRef.current.analyses.find(a => a.plantId === plantId), userResult);
+        invalidateMemory(i => i + 1);
+        return;
+      }
       const resolution = await repositories.hypothesisResolutions.saveResolution(plantId, {
         hypothesis,
         status,

@@ -1,3 +1,4 @@
+import { escalation } from "./preview-memory";
 import { visualPolicy } from "./recommendation-refresh";
 import { isDueCareActionState } from "./plant-action-eligibility";
 import { classifyPlantCheckinResult, followUpIsDue } from "./plant-follow-ups";
@@ -305,6 +306,10 @@ function baseHealthStatus(input: {
 
 export function derivePlantHealthStatus(input: Parameters<typeof baseHealthStatus>[0]): DerivedPlantHealthStatus {
   const result = baseHealthStatus(input);
+  const risk = escalation(input.analysis, input.now ?? new Date());
+  if (risk && result.status !== "action_needed" && result.reason !== "unclear_photo_no_new_health_evidence") {
+    return healthMeta(risk, "preview_visual_check");
+  }
   if (result.status === "healthy" && result.reason !== "unclear_photo_no_new_health_evidence" &&
       visualPolicy(input.analysis, input.now, false) !== "history" && visualPolicy(input.analysis, input.now, false) !== "stale" &&
       input.analysis?.rawResult?.hypotheses?.some(h => h.status === "supported" && (h.confidence ?? 0) >= 0.55 &&

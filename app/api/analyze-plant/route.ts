@@ -1,3 +1,4 @@
+import {promptV4,validatedTurn} from "@/lib/preview-prompt";
 import OpenAI from "openai";
 import { getUserFromRequest } from "@/lib/supabase/server";
 import { beginAnalysisRequest, finishAnalysisRequest } from "@/lib/ai-request-guard-server";
@@ -957,8 +958,20 @@ export async function POST(request: Request) {
   if (!["initial_add_fast", "plant_checkin", "recommendation_refresh", "initial_or_photo_analysis"].includes(analysisMode)) return diagnosticResponse("Invalid analysis mode.", 400);
   const isInitialAddFast = isInitialAddFastAnalysisMode(analysisMode);
   const isPlantCheckin = analysisMode === "plant_checkin";
-  const responseSchema = isInitialAddFast ? compactSchema : schema;
-  const maxOutputTokensForRequest = maxOutputTokensForAnalysisMode(analysisMode, openAIMaxOutputTokens);
+  const baseSchema = isInitialAddFast ? compactSchema : schema;
+  const active = process.env.NEXT_PUBLIC_CARE_V4 === "1" && process.env.VERCEL_ENV === "preview" && locale === "ru" && analysisMode !== "recommendation_refresh";
+  let prior: {question:string;answer:string;follow:boolean}|undefined;
+  if (active) {
+    try {
+      const facts = JSON.parse(String(formData.get("previousAnalysis") || "{}")).plantMemory;
+      if (Array.isArray(facts) && typeof facts.at(-1)?.question === "string") prior = facts.at(-1);
+    } catch { /* No prior answers */ }
+  }
+  const v4 = active ? promptV4({analysisMode}, prior?.follow ? prior : null) : null;
+  const responseSchema = v4 ? {...baseSchema, name:baseSchema.name+"_v4", schema:{...baseSchema.schema,
+    properties:{...baseSchema.schema.properties,previewCare:v4.schema.schema},
+    required:[...baseSchema.schema.required,"previewCare"]}} : baseSchema;
+  const maxOutputTokensForRequest = maxOutputTokensForAnalysisMode(analysisMode, openAIMaxOutputTokens) + (v4 ? 1800 : 0);
   const previousAnalysis = String(formData.get("previousAnalysis") ?? "");
   const followUpReason = String(formData.get("followUpReason") ?? "");
   const followUpDueAt = String(formData.get("followUpDueAt") ?? "");
@@ -1065,7 +1078,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const requestKey = await analysisRequestKey(user.id, `${RECOMMENDATION_PROMPT_VERSION}:${model}`, {
+  const requestKey = await analysisRequestKey(user.id, `${RECOMMENDATION_PROMPT_VERSION}:${model}${v4 ? ":memory-v4.1" : ""}`, {
     analysisMode, locale, currentCommonName, currentScientificName, currentDetectedSpecies, userProvidedSpecies,
     currentLightCondition, environmentContext, previousAnalysis, followUpReason, followUpDueAt,
     comparisonTargetPhotoIds, recentCareEvents, photoTypes, photoSources
@@ -1299,6 +1312,7 @@ export async function POST(request: Request) {
       schemaRequired: responseSchema.schema.required
     });
 
+    if (v4) inputContent.push({type:"input_text",text:"Только для поля previewCare. Для остальных полей сохраняй исходную схему. Не дублируй вопросы. plantMemory — датированные наблюдения, более свежие данные важнее. " + v4.prompt});
     openAIRequestStartedAt = Date.now();
     failureStage = "openai_request";
     traceEvent(trace, "openai_request_started", {
@@ -1354,6 +1368,7 @@ export async function POST(request: Request) {
     failureStage = "parse_openai_response";
     traceEvent(trace, "json_parse_started");
     const analysis = parsePlantAnalysisOutput(response);
+    if (v4) analysis.previewCare = validatedTurn(analysis.previewCare, prior?.question);
     const baseAnalysisWithMetadata = {
       ...analysis,
       analysisMode,

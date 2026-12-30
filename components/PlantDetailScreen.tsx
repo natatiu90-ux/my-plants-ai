@@ -1,5 +1,6 @@
 "use client";
 
+import { contextV4 } from "@/lib/preview-memory";
 import { careEvidence, visualEvidence } from "@/lib/recommendation-evidence";
 import { retainStep } from "@/lib/analysis-retry";
 import { translated, wrongLanguage } from "@/lib/analysis-locale";
@@ -964,6 +965,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
         formData.append(
           "previousAnalysis",
           JSON.stringify({
+            ...contextV4(analysis),
             condition: analysis?.condition ?? plant.status,
             plantStatus: analysis?.rawResult?.plantStatus ?? null,
             summary: analysis?.summary ?? null,
@@ -1306,6 +1308,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
       formData.append(
         "previousAnalysis",
         JSON.stringify({
+          ...contextV4(analysis),
           visualEvidenceAgeDays: sourceAnalysisAgeDays(sourceAnalysis),
           visualEvidencePolicy: visualPolicy(sourceAnalysis, new Date(), analysisContext.recoveryContext),
           ...compactPreviousRecommendation(sourceAnalysis.id === displayAnalysis?.id ? displayAnalysis : sourceAnalysis, {
