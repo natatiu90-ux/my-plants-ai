@@ -6,8 +6,7 @@
     "dev": "WATCHPACK_POLLING=true next dev -H 127.0.0.1",
     "build": "next build",
     "lint": "next lint",
-    "test:logic": "node --import ./tests/register-hooks.mjs --test lib/*.test.ts tests/care-logic-regression.test.mjs",
-    "prebuild": "if [ \"$VERCEL_ENV\" = preview ] && [ \"$VERCEL_GIT_COMMIT_REF\" = preview/deepseek-comparison ]; then node scripts/compare-plant-v4.mjs --live --negative; fi"
+    "test:logic": "node --import ./tests/register-hooks.mjs --test lib/*.test.ts tests/care-logic-regression.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.2",
@@ -34,3 +33,4 @@
     "typescript": "^5.5.3"
   }
 }
+
