@@ -128,7 +128,7 @@ async function live(){
     if(!blob||blob.size>10485760)throw Error('photo');
     const photo=encode(await sharp(Buffer.from(await blob.arrayBuffer())).rotate().resize(1200,1200,{fit:'inside',withoutEnlargement:true}).jpeg({quality:82}).toBuffer());
     const sample=contract({currentCommonName:p.species_name,currentScientificName:p.scientific_name,recentCareEvents:JSON.stringify({today:date,currentSoil:null,milestones:care}),photoTypes:[f.photo_type]});
-    const rows=await Promise.all((i===0?[kind]:i%2?[kind,'openai']:['openai',kind]).map(k=>call(k,sample,photo)));
+    const rows=await Promise.all((i%2?[kind,'openai']:['openai',kind]).map(k=>call(k,sample,photo)));
     for(const {answer,...meta} of rows){
       // Report bounded, anonymous plant advice only, no account labels, photos or paths.
       const snippet=t=>String(t??'').replace(/https?:\S+|\S+@\S+|[\da-f-]{24,}/gi,'…').slice(0,160);
@@ -136,7 +136,7 @@ async function live(){
     }
     return rows.every(r=>r.ok||r.answer);
   }
-  // A single real pair validates both schema implementations before the remaining calls.
+  // Report full compliance independently of readable recommendations.
   await pair(0);
   for(let i=1;i<10;i+=2){
     const ok=await Promise.all([i,i+1].filter(j=>j<10).map(pair));
