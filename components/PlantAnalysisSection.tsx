@@ -6,6 +6,7 @@ import { translated } from "@/lib/analysis-locale";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { formatRelativeDate } from "@/lib/date-format";
+import { conversationV4 } from "@/lib/preview-memory";
 import { deriveConversationalCareState } from "@/lib/conversational-care";
 import { speciesLearningStateFromAnalysis } from "@/lib/species-learning";
 import { soilCheckResultFromClarificationAnswer } from "@/lib/soil-check-completion";
@@ -476,8 +477,14 @@ export function PlantAnalysisSection({
             sunResolution?.status === "ruled_out" ? t("plantAnalysis.meaningSunRuledOut") : ""
           ])
         : "";
+    const v4Summary = conversationalState.goodNews || conversationalState.concern;
+    if (!notice && !conversationalState.enabled && v4Summary) {
+      return { meaningfulObservations, keyTakeaway:v4Summary, likelyExplanation:"", lowConfidenceHypotheses:[],
+        activeActions:unique([scheduledCare ? canonicalActionText || "" : "", ...conversationalState.todayActions,
+          conversationalState.caution || "", !scheduledCare && !conversationalState.todayActions.length && !conversationalState.caution ? t("plantAnalysis.actionNothingNow") : ""].filter(Boolean)), whatNotToDo, answerConclusions, followUp:null, density };
+    }
     return { meaningfulObservations, keyTakeaway, likelyExplanation, lowConfidenceHypotheses, activeActions, whatNotToDo, answerConclusions, followUp, density };
-  }, [healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
+  }, [conversationalState, healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
 
   if (!analysis || !view) {
     return null;
@@ -503,7 +510,10 @@ export function PlantAnalysisSection({
   };
 
   if (conversationalState.enabled) {
-    const todayActions =
+    const visualPlan = analysis.rawResult?.comparisonNotice ? undefined : conversationV4(analysis, locale);
+    const todayActions = visualPlan ? unique([
+      ...visualPlan.todayActions, ...(careActionState?.isActionable && canonicalActionText ? [canonicalActionText] : [])
+    ]) :
       careActionState?.isActionable && canonicalActionText
         ? [canonicalActionText]
         : conversationalState.todayActions.filter((action) => {
@@ -512,7 +522,7 @@ export function PlantAnalysisSection({
             }
             return true;
           });
-    const primaryConversationText = canonicalActionText || todayActions[0] || t("careAction.noAction");
+    const primaryConversationText = (visualPlan ? todayActions[0] : canonicalActionText) || todayActions[0] || t("careAction.noAction");
     const planActions = conversationalState.question ? [] : completedFact ? todayActions.filter((action) => action !== completedFact.conclusion) : todayActions.filter((action) => action !== primaryConversationText);
 
     return (

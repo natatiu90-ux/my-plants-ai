@@ -9,6 +9,7 @@ type Memory={analysis:string;at:number;turn:Turn;choice?:string;facts:Fact[]}
 const day=86400000
 const enabled=()=>process.env.NEXT_PUBLIC_CARE_V4==="1"
 const key=(owner:string,plant:string)=>"plants.preview.v4."+JSON.stringify([owner,plant])
+const history=Symbol("previous observations")
 const marker=Symbol("preview memory")
 type Source={id:string;plantId:string;createdAt:string}
 function read(owner:string,plant:string,now:number):Memory|undefined {
@@ -45,14 +46,17 @@ export function remember(owner:string,a:Source,raw:unknown,now=Date.now()){
 // Symbol survives object spreads but never appears in JSON or repository writes.
 export function project(owner:string,a:PlantAnalysisRecord,now=Date.now()){
   const m=read(owner,a.plantId,now)
-  return m&&m.analysis===a.id&&now-m.at<14*day?{...a,[marker]:m}:a
+  if(!m||now-m.at>=14*day)return a
+  if(m.analysis===a.id)return {...a,[marker]:m}
+  return Date.parse(a.createdAt)>=m.at ? {...a,[history]:m.facts} : a
 }
 function memory(a?:Source):Memory|undefined{
   return enabled()?(a as (Source & {[marker]?:Memory})|undefined)?.[marker]:undefined
 }
 export function contextV4(a?:Source){
   const m=memory(a)
-  return m?.facts.length?{plantMemory:m.facts}:{}
+  const facts=m?.facts??(enabled()?(a as (Source & {[history]?:Fact[]})|undefined)?.[history]:undefined)
+  return facts?.length?{plantMemory:facts}:{}
 }
 const special=[["unsure","Не уверена"],["other","Другое"],["skip","Пропустить"]]
 export function answerV4(owner:string,a:Source|undefined,payload:string,now=Date.now()){
@@ -80,8 +84,9 @@ export function conversationV4(a:Source,locale:string):ConversationalCareState|u
     hypothesis:"preview_v4" as PlantHypothesis,question:t.q,reason:t.why||"",
     options:[...t.items.map(x=>[x.code,x.label]),...special].map(([code,label])=>({label,status:"unknown" as const,result:t.id+":"+code}))
   }:null
-  return {enabled:true,reason:question?"clarification_needed":"known_problem",question,
+  const urgent=d.status==="needs_attention"||d.status==="action_needed"
+  return {enabled:Boolean(question||m.choice||urgent),reason:question?"clarification_needed":"known_problem",question,
     goodNews:d.status==="healthy"?d.summary:null,concern:d.status==="healthy"?null:d.summary,
-    caution:[hint,d.watch,d.days?"Повторная проверка через "+d.days+" дн.":""].filter(Boolean).join(" ")||null,
+    caution:[hint,d.watch,d.days?"Сравни с фото от "+new Date(m.at).toLocaleDateString("ru-RU")+" к "+new Date(m.at+d.days*day).toLocaleDateString("ru-RU")+".":""].filter(Boolean).join(" ")||null,
     todayActions:d.now?[d.now]:[],guidedAction:null}
 }

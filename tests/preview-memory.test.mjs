@@ -76,3 +76,16 @@ test('scoped, expiring, single-use selections',()=>{
 test('invalid prompt branch falls back safely',()=>{
  for(const bad of [{now:'Полей сейчас'},{question:'Напиши ответ'},{options:[]},{options:[sample.options[0],sample.options[0]]}])assert.equal(validatedTurn({...sample,...bad}),undefined)
 })
+test('healthy analysis preserves normal layout and can show the new finding',()=>{
+ const a={...analysis,id:'b'}
+ remember('u',a,{previewCare:{base:{...d,status:'healthy',summary:'Виден новый лист.'},items:[]}})
+ const view=deriveConversationalCareState({plant,analysis:project('u',a),locale:'ru',milestones:[],hypothesisResolutions:[]})
+ assert.equal(view.enabled,false)
+ assert.equal(view.goodNews,'Виден новый лист.')
+})
+test('new unclear snapshot carries earlier facts without old question',()=>{
+ select(1)
+ const latest=project('u',{...analysis,id:'unclear'})
+ assert.equal(contextV4(latest).plantMemory.length,1)
+ assert.equal(deriveConversationalCareState({plant,analysis:latest,locale:'ru',milestones:[],hypothesisResolutions:[]}).question,null)
+})
