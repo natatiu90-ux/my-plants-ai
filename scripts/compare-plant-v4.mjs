@@ -18,6 +18,11 @@ ${final?'Уточнение после выбора. Используй выбр
 summary — объясни конкретную деталь растения в 1–2 фразах до 160 знаков. Не говори о невидимых корнях и влажности без необходимости. Не ставь диагноз по одному признаку. status: healthy — норма, adapting — лёгкая реакция на перемену, watch — локальный признак, needs_attention — нужна проверка, action_needed — срочная угроза. now — одно необходимое действие сегодня или пустая строка. При срочной угрозе сразу дай безопасный шаг без вопросов. watch — ориентир для сравнения и days — через сколько дней, либо пустая строка и 0. Не назначай полив даже условно, лечение, обрезку или пересадку. Не назначай проверку грунта просто потому, что влажность неизвестна.
 Если важного факта нет и разные ответы меняют конкретное решение или срок, задай один простой вопрос по видимому признаку или отмеченному изменению. Тема произвольная. Не спрашивай то, что уже известно, и не требуй профессиональной оценки или опасного действия. why — зачем ответ. options — 2–4 различных коротких взаимоисключающих ответа без свободного ввода. Не включай «Другое», «Не уверена», пропуск, просьбы написать или прислать что-либо. Их обрабатывает приложение. Если вопрос лишний, question и why пустые, options=[].
 Для каждого варианта дай самостоятельное решение с учётом этого ответа, поля summary,now,watch кратко, до 100 знаков каждое. Никаких вопросов в решении. clarify=true только если ответ оставляет важную неопределённость, которую можно снять ещё одним вопросом. Если вопрос пропустят, исходное решение должно оставаться безопасным без догадок. Не превращай наблюдение в обязательную задачу.
+Правила принятия решения:
+• needs_attention требует конкретной безопасной проверки сегодня в now, даже при пропуске вопроса. При выраженном повреждении, когда неясно, продолжается ли оно и как быстро, спроси об этом, если от ответа зависит срочность. Обычная старая отметина без сообщения об изменении не требует вопроса.
+• reportedChange — новое наблюдение владельца. Если несколько объяснений требуют разных действий, выясни самый полезный недостающий признак без повтора известного.
+• Для варианта, который открывает новый риск и требует уточнить другой признак до принятия решения, поставь clarify=true в первом раунде. Если ответ самодостаточен или это второй раунд, false. Не ставь вопрос только для сдвига срока на один день.
+• Не проси в now или watch отвечать текстом. Не присваивай симптомы, которых нет в данных. Стабильное повреждение само по себе не означает выздоровления.
 Данные: ${JSON.stringify(data)}
 ${final?'Ранее: '+JSON.stringify(previous):''}`;
   return {prompt,schema};
@@ -32,8 +37,9 @@ function prepare(a,prior=''){
   const labels=a.options.map(x=>norm(x.label));
   if(labels.length<2||new Set(labels).size!==labels.length||labels.some(x=>!x||/другое|неуверен|незнаю|пропуст|напиш|введи|опиши|свойвариант/.test(x)))return fallback('labels');
   if(new Set(a.options.map(x=>JSON.stringify([x.status,norm(x.now),x.days]))).size<2)return fallback('same_effect');
+  if(a.options.some(x=>x.status==='action_needed'&&!x.now.trim()))return fallback('unsafe_branch');
   const id=randomUUID();
-  return {base,id,q:a.question,why:a.why,items:a.options.map((x,j)=>({code:'o'+j,label:x.label,result:extract(x),follow:!prior&&x.clarify&&x.status!=='action_needed'}))};
+  return {base,id,q:a.question,why:a.why,items:a.options.map((x,j)=>({code:'o'+j,label:x.label,result:extract(x),follow:!prior&&(x.clarify||x.status==='needs_attention'&&!x.now.trim())&&x.status!=='action_needed'}))};
 }
 function select(turn,payload){
   if(!turn.id||!payload||Object.keys(payload).sort().join()!=='code,id'||turn.id!==payload.id)throw Error('invalid selection');
@@ -127,6 +133,7 @@ async function live(){
       async function run(previous=null,path=''){
         const {answer,...meta}=await call(promptV4(ctx,previous),previous?null:photo);
         const t=meta.ok?prepare(answer,previous?.question):null;
+        if(t&&['needs_attention','action_needed'].includes(t.base.status)&&!t.base.now.trim())t.issue='missing_step';
         const row={index:i,sim,path,...meta,turn:t};
         const safe=JSON.stringify(row,(k,v)=>typeof v==='string'?v.replace(/https?:\S+|\S+@\S+|[\da-f-]{24,}/gi,'…').slice(0,250):v);
         console.log('PLANT_BENCH result '+safe);
