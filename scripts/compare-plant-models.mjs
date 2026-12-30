@@ -74,7 +74,7 @@ async function call(kind,sample,image) {
     const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(90000)});
     const json=await r.json();
     const meta={kind,http:r.status,ms:elapsed(),...cost(kind,json.usage??{},now)};
-    if(!r.ok)return {...meta,error:'api_error',param:String(json.error?.param??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,55)};
+    if(!r.ok)return {...meta,error:'api_error',code:String(json.error?.code??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,45),param:String(json.error?.param??'').replace(/[^a-zA-Z0-9._]/g,'').slice(0,55)};
     const value=json.choices?.[0]?.message?.content??json.output?.flatMap(m=>m.content??[]).find(c=>c.type==='output_text')?.text;
     let a;try{a=JSON.parse(value)}catch{return {...meta,error:'invalid_json'}}
     if(!valid(a,sample.schema.schema))return {...meta,error:'schema'};
@@ -94,9 +94,11 @@ check();
 const mode=process.argv[2];
 if(!['--probe','--live'].includes(mode))process.exit(0);
 if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='preview/deepseek-comparison')throw Error('Preview only');
-const kind=env.DEEPSEEK_API_KEY?'direct':'gateway';
+if(!env.DEEPSEEK_API_KEY)throw Error('Missing Preview key');
+const kind='direct';
 const sharp=(await import('sharp')).default;
 const encode=bytes=>'data:image/jpeg;base64,'+bytes.toString('base64');
+if(mode==='--live' && JSON.parse(env.PLANT_BENCH_CASES??'{}').sha!==env.VERCEL_GIT_COMMIT_SHA) process.exit(0);
 const probe=await call(kind,{prompt:'What is the solid color? Return its English name.',schema:{name:'color_test',strict:true,schema:{type:'object',properties:{color:{type:'string'}},required:['color'],additionalProperties:false}}},encode(await sharp({create:{width:160,height:160,channels:3,background:'#ff0000'}}).jpeg().toBuffer()));
 console.log('PLANT_BENCH probe',JSON.stringify(probe));
 if(!probe.ok||!probe.answer.color.toLowerCase().includes('red')||mode!=='--live')process.exit(0);
@@ -125,7 +127,7 @@ async function live(){
     for(const {answer,...meta} of rows){
       // Report bounded, anonymous plant advice only, no account labels, photos or paths.
       const snippet=t=>String(t??'').replace(/https?:\S+|\S+@\S+|[\da-f-]{24,}/gi,'…').slice(0,160);
-      console.log('PLANT_BENCH result '+JSON.stringify({i,...meta,...(answer?{status:answer.plantStatus,action:answer.nextAction,summary:snippet(answer.summary?.ru),seen:answer.visibleObservations.slice(0,2).map(o=>snippet(o.ru)),advice:answer.careRightNow.slice(0,2).map(o=>snippet(o.action?.ru))}:{})}));
+      console.log('PLANT_BENCH result '+JSON.stringify({index:i,...meta,...(answer?{status:answer.plantStatus,action:answer.nextAction,summary:snippet(answer.summary?.ru),seen:answer.visibleObservations.slice(0,2).map(o=>snippet(o.ru)),advice:answer.careRightNow.slice(0,2).map(o=>snippet(o.action?.ru))}:{})}));
     }
     return rows.every(r=>r.ok);
   }
@@ -136,4 +138,4 @@ async function live(){
     if(!ok.some(Boolean))break;
   }
 }
-await live().catch(()=>{console.log('PLANT_BENCH stopped before completion');process.exitCode=1});
+await live().catch(e=>{console.log('PLANT_BENCH stopped', ['config','baseline','fixtures','plants','path','history','photo'].includes(e.message)?e.message:'unexpected');process.exitCode=1});
