@@ -27,13 +27,21 @@ export async function journal(db:ReturnType<typeof createSupabaseAdminClient>,ow
     cipher.setAuthTag(b.subarray(12,28))
     const result:State=JSON.parse(Buffer.concat([cipher.update(b.subarray(28)),cipher.final()]).toString())
     if(result.plant.id!==base.plant.id)throw Error("Invalid snapshot")
-    return result
+    return {...result,photos:base.photos,home:base.home,room:base.room,zone:base.zone}
   }
   async function commit(s:State){
     const path=folder(s.plant.id)+"/"+String(s.revision).padStart(12,"0")
     const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",key,iv)
     cipher.setAAD(Buffer.from(path))
-    const bytes=Buffer.concat([cipher.update(JSON.stringify(s)),cipher.final()])
+    // Keep only the care timeline. Never duplicate private notes, image paths,
+    // house/room records or the account's full raw analysis archive in every version.
+    const snapshot:State={
+      ...s,plant:{...s.plant,notes:undefined},photos:[],room:undefined,home:undefined,
+      analyses:s.analyses.slice(0,8),events:s.events.slice(0,20),
+      milestones:s.milestones.map(m=>({...m,note:undefined,customTitle:undefined,customDescription:undefined})),
+      memory:s.memory&&Date.now()-s.memory.at<46*86400000?s.memory:undefined
+    }
+    const bytes=Buffer.concat([cipher.update(JSON.stringify(snapshot)),cipher.final()])
     const r=await store.upload(path,Buffer.concat([iv,cipher.getAuthTag(),bytes]),{contentType:"application/octet-stream",upsert:false})
     if(r.error){
       if((await load({...s,revision:0})).revision>=s.revision)throw new Conflict("reload")
