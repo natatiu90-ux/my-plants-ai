@@ -34,7 +34,7 @@ async function live(){
     async function run(tag,prev){
       const formData=new FormData(),optimizedImages=[{dataUrl:photo}],isTextOnlyRefresh=false
       const testing=tag!=='photo'
-      for(const [k,v] of Object.entries({...data,photoTypes:f.photo_type,locale:'ru',photoSources:'gallery',analysisMode:testing?'plant_checkin':'initial_add_fast',previousAnalysis:JSON.stringify(prev??{}),recentCareEvents:JSON.stringify({...JSON.parse(data.recentCareEvents),...(testing?{reportedChange:extra[i]}:{})})})){
+      for(const [k,v] of Object.entries({...data,photoTypes:f.photo_type,locale:'ru',photoSources:'gallery',analysisMode:testing?'plant_checkin':'initial_add_fast',previousAnalysis:JSON.stringify(prev??{}),recentCareEvents:JSON.stringify({...JSON.parse(data.recentCareEvents),})})){
         if(v&&(!['currentCommonName','currentScientificName'].includes(k)||testing))formData.append(k,v)
       }
       const {schema:format,content,max}=payload(formData,optimizedImages,isTextOnlyRefresh)
@@ -48,7 +48,7 @@ async function live(){
       const u=json.usage
       const m={id:tag,plantId:String(i),createdAt:new Date().toISOString()}
       const owner='fixture'+i+tag
-      const out={valid:!!t,status:a.plantStatus,species:a.detectedSpecies?.ru||String(a.detectedSpecies).slice(0,55),decision:a.previewCare.summary,now:a.previewCare.now,health:a.previewCare.status,q:a.previewCare.question,tokens:[u.input_tokens,u.input_tokens_details?.cached_tokens,u.output_tokens],legacy:a.clarificationQuestions?.length}
+      const out={valid:!!t,status:a.plantStatus,species:a.detectedSpecies?.ru||String(a.detectedSpecies).slice(0,55),decision:a.previewCare.summary,now:a.previewCare.now,days:a.previewCare.days,health:a.previewCare.status,q:a.previewCare.question,tokens:[u.input_tokens,u.input_tokens_details?.cached_tokens,u.output_tokens],legacy:a.clarificationQuestions?.length}
       if(!t){log(out);return}
       let memory,branches=[]
       for(const x of t.q?[...t.items,{code:'skip'},{code:'unsure'},{code:'other'}]:[]){
@@ -66,13 +66,13 @@ async function live(){
       log({...out,branches,chosen:memory?.[0].answer})
       return {condition:a.condition,plantStatus:a.plantStatus,summary:a.summary,visibleObservations:a.visibleObservations,createdAt:at,plantMemory:memory}
     }
-    const base=await run('photo')
-    if(extra[i]&&base){
-      const sim=await run('symptom',base)
-      if(sim?.plantMemory||base.plantMemory)await run('memory',sim?.plantMemory?sim:base)
-    }else if(base?.plantMemory)await run('memory',base)
+    const [question,bad,good]=cfg.dialogs[i]
+    for(const [tag,answer] of [['risk',bad],['stable',good]]){
+      const fact={question,answer,at:Date.parse(at),follow:false}
+      await run(tag,{createdAt:at,plantMemory:[fact]})
+    }
   }
-  for(let i=0;i<10;i+=3)await Promise.all([i,i+1,i+2].filter(j=>j<10).map(j=>pair(j).catch(e=>console.log('DIALOGERR',j,e.name,e.message==='choice'?'choice':'input'))))
+  await Promise.all([5,6,8].map(i=>pair(i).catch(e=>console.log('DIALOGERR',i,e.name))))
 }
 const dbLocal=new Map()
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>dbLocal.get(k),setItem:(k,v)=>dbLocal.set(k,v),removeItem:k=>dbLocal.delete(k)}})
