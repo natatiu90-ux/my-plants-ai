@@ -39,6 +39,7 @@ globalThis.offlineAnalyze=async req=>{
  return Response.json({analysis:{condition:'healthy',photoComparison:{reliableComparison:true},previewCare:turn}})
 }
 const stubs={
+ '@/lib/mobile/image':'export const jpeg=async f=>f.type==="image/jpeg"?f:null',
  '@supabase/supabase-js':'export const createClient=()=>globalThis.offlineDB',
  '@/lib/supabase/server':'export const createSupabaseAdminClient=()=>globalThis.offlineDB,getUserFromRequest=async()=>({id:globalThis.offlineOwner})',
  '../../analyze-plant/route':'export const POST=globalThis.offlineAnalyze'

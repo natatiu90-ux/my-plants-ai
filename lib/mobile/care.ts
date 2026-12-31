@@ -12,7 +12,7 @@ import {classifyPlantCheckinResult,nextFollowUpDate,nextReasonAfterPhotoCheck,ef
 import {selectPlantDetailAnalysisContext} from "../plant-analysis-context"
 
 export type State={
-  advice?:{ru:string;en:string}; zone?:string; plant:Plant; room?:Room; home?:HomeContext; photos:{id:string;path:string}[]
+  advice?:{ru:string;en:string}; zone?:string; plant:Plant; room?:Room; home?:HomeContext; baselineId?:string; photos:{id:string;path:string;mobile?:boolean;type?:string;at?:string}[]
   analyses:PlantAnalysisRecord[]; milestones:PlantMilestone[]; resolutions:PlantHypothesisResolution[]
   followUps:PlantFollowUp[]; events:{type:string;date:string;result?:string}[]
   memory?:Memory; revision:number; receipts:Record<string,string>
@@ -73,7 +73,7 @@ export function feed(states:State[],now:Date){
 }
 
 export type Action={kind:"soil-check";soil:SoilCheckResult}|{kind:"water"}|{kind:"answers";answer:string}|
-  {kind:"check-ins";analysis:PlantAnalysisRecord;turn?:Turn}
+  {kind:"check-ins";analysis:PlantAnalysisRecord;turn?:Turn;photo?:State["photos"][number]}
 export function transition(input:State,action:Action,id:string,instant:Date,weather?:HomeWeatherContext):State{
   const s=structuredClone(input),p=s.plant,stamp=instant.toISOString(),at=instant.getTime()
   const {row,followUps,now}=evaluate(s,instant)
@@ -120,9 +120,13 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     const next=nextReasonAfterPhotoCheck(reason,raw,followUps,s.milestones,now)
     p.status=deriveRepeatedPhotoStatus({previousPlant:p,previousAnalysis:s.analyses[0],incomingCondition:a.condition,
       incomingRawResult:raw,followUps,milestones:s.milestones,now})
-    const task={...base,taskType:"add_photo" as const,completedPhotoIds:[]}
+    const task={...base,taskType:"add_photo" as const,completedPhotoIds:action.photo?[action.photo.id]:[]}
     s.followUps=[{...task,id:id+"-next",status:"scheduled",reason:next,dueAt:nextFollowUpDate(next,result,now)},
       {...task,reason,result,status:"completed",dueAt:day,updatedAt:stamp},...followUps.filter(f=>f.id!==active?.id)]
+    if(action.photo){
+      s.photos.splice(1,0,action.photo)
+      if(result!=="unclear")s.baselineId=action.photo.id
+    }
     const turn=action.turn
     if(turn&&result!=="unclear"){
       const prior=facts(s,at)

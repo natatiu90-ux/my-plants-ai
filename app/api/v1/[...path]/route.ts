@@ -1,4 +1,7 @@
-import {createHash} from "node:crypto"
+import {createPlant,drafts,locations,reply} from "@/lib/mobile/add"
+import {register,reminders} from "@/lib/mobile/reminders"
+import {jpeg} from "@/lib/mobile/image"
+import {createHash,randomUUID} from "node:crypto"
 import {getUserFromRequest,createSupabaseAdminClient} from "@/lib/supabase/server"
 import {authentic} from "@/lib/preview-memory-server"
 import {reader,source} from "@/lib/mobile/source"
@@ -12,36 +15,53 @@ import {POST as analyze} from "../../analyze-plant/route"
 export const runtime="nodejs"
 export const dynamic="force-dynamic"
 export const maxDuration=120
-const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}})
 type Params={params:{path:string[]}}
 async function handle(req:Request,{params}:Params){
   if(!preview())return reply({error:"disabled"},404)
   const [route,id,kind]=params.path
-  const listing=route==="home"&&params.path.length===1
-  const write=req.method==="POST"
-  if(!listing&&(route!=="plants"||!validId(id)||params.path.length!==(write?3:2))||listing&&write)return reply({error:"unknown_route"},404)
+  const length=params.path.length,write=req.method==="POST"
+  const listing=route==="home"||route==="notifications"
+  const valid=length===1?(write?["analyses","plants","devices"]:["home","homes","notifications"]).includes(route):
+    validId(id)&&(route==="analyses"&&!write&&length===2||route==="plants"&&(write?
+    length===3&&["water","soil-check","answers","check-ins"].includes(kind):length===2||length===3&&kind==="photos"))
+  if(!valid)return reply({error:"unknown_route"},404)
   try{
     const token=req.headers.get("authorization")??""
     if(!/^Bearer \S+$/i.test(token))return reply({error:"unauthorized"},401)
     const user=await getUserFromRequest(req)
     if(!user)return reply({error:"unauthorized"},401)
     const db=reader(token)
-    const bases=await source(db,user.id,id)
-    if(!listing&&!bases.length)return reply({error:"not_found"},404)
     const storage=await journal(createSupabaseAdminClient(),user.id)
     const now=new Date()
-    const cover=async(s:State)=>{
-      const path=s.photos[0]?.path
+    if(route==="analyses")return await drafts(req,id,user.id,storage,now,analyze)
+    if(route==="devices")return await register(req,storage)
+    if(route==="homes"){
+      const loc=await locations(db,user.id)
+      return reply({homes:loc.homes.map(h=>({id:h.id,name:h.name})),rooms:loc.rooms.map(r=>({id:r.id,name:r.name,homeId:r.homeId}))})
+    }
+    if(route==="plants"&&!id)return await createPlant(req,db,user.id,storage,now)
+    const bases=await source(db,user.id,id)
+    for(const key of await storage.names("catalog",id)){
+      const plant=await storage.get<State>("catalog",key)
+      if(plant&&plant.plant.id===key)bases.push(plant)
+    }
+    if(!listing&&!bases.length)return reply({error:"not_found"},404)
+    const cover=async(s:State,photo=s.photos[0])=>{
+      if(photo?.mobile)return (await storage.image(photo.path).sign()).data?.signedUrl??null
+      const path=photo?.path
       if(!path?.startsWith(user.id+"/"+s.plant.id+"/"))return null
       return (await db.storage.from("plant-photos").createSignedUrl(path,900)).data?.signedUrl??null
     }
     if(listing){
       const states=await Promise.all(bases.map(storage.load))
       const result=feed(states,now)
+      if(route==="notifications")return await reminders(db,user.id,storage,now,result)
       const urls=new Map(await Promise.all(states.map(async s=>[s.plant.id,await cover(s)] as const)))
       return reply({...result,plants:result.plants.map(p=>({...p,coverUrl:urls.get(p.id)}))})
     }
     const s=await storage.load(bases[0])
+    if(kind==="photos")return reply({coverId:s.photos[0]?.id,baselineId:s.baselineId??s.photos[0]?.id,
+      photos:await Promise.all(s.photos.map(async p=>({id:p.id,type:p.type,at:p.at,url:await cover(s,p)})))})
     if(!write)return reply({...detail(s,now),coverUrl:await cover(s)})
     const check=kind==="check-ins"
     const form=check?await req.formData().catch(()=>null):null
@@ -57,13 +77,14 @@ async function handle(req:Request,{params}:Params){
     const prepare=async()=>{
       if(action)return {action,weather:action.kind==="answers"?undefined:await loadHomeWeatherContext(s.home,AbortSignal.timeout(2500))}
       if(!file||typeof file==="string")throw new Conflict("missing_photo")
-      if(!["image/jpeg","image/png","image/webp","image/heic","image/heif"].includes(file.type))throw reply({error:"unsupported_photo"},415)
+      const current=await jpeg(file)
+      if(!current)throw reply({error:"unsupported_photo"},415)
       const data=new FormData()
-      const photo=s.photos[0]
-      if(!photo?.path.startsWith(user.id+"/"+id+"/"))throw new Conflict("missing_baseline")
-      const prior=await db.storage.from("plant-photos").download(photo.path)
+      const photo=s.photos.find(p=>p.id===s.baselineId)??s.photos[0]
+      if(!photo||!photo.mobile&&!photo.path.startsWith(user.id+"/"+id+"/"))throw new Conflict("missing_baseline")
+      const prior=photo.mobile?await storage.image(photo.path).download():await db.storage.from("plant-photos").download(photo.path)
       if(!prior.data)throw new Conflict("missing_baseline")
-      data.append("photos",file,"current."+file.type.split("/")[1])
+      data.append("photos",current,"current.jpg")
       data.append("photos",prior.data,photo.path.split("/").pop())
       data.append("photoSources","local")
       data.append("photoSources","comparison_baseline")
@@ -83,7 +104,8 @@ async function handle(req:Request,{params}:Params){
       const payload=await response.json()
       const {previewCare,...raw}=payload.analysis
       if(previewCare&&!authentic(user.id,previewCare))throw new Conflict("invalid_turn")
-      const a:Action={kind:"check-ins",turn:previewCare,analysis:{id:input.actionId,plantId:id,createdAt:now.toISOString(),
+      const photoId=randomUUID()
+      const a:Action={kind:"check-ins",photo:{id:photoId,path:await storage.savePhoto(current,photoId),mobile:true,type:"overview",at:now.toISOString()},turn:previewCare,analysis:{id:input.actionId,plantId:id,createdAt:now.toISOString(),
         condition:raw.condition??"unknown",recommendations:raw.recommendations??[],summary:raw.summary,
         rawResult:{...raw,analysisMode:"plant_checkin",checkinResult:classifyPlantCheckinResult(raw)}}}
       return {action:a}
