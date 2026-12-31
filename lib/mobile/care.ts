@@ -1,4 +1,6 @@
 import type {Plant, PlantMilestone, PlantAnalysisRecord, PlantFollowUp, PlantHypothesisResolution, Room, HomeContext, SoilCheckResult} from "@/types/plant"
+import {currentSoil} from "../current-soil"
+import {visualPolicy} from "../recommendation-refresh"
 import {homeFeed,homeRow,detailAction} from "../home-feed"
 import {plantDisplayName} from "../plant-display"
 import {addDays,toDateKey} from "../date-format"
@@ -10,7 +12,7 @@ import {classifyPlantCheckinResult,nextFollowUpDate,nextReasonAfterPhotoCheck,ef
 import {selectPlantDetailAnalysisContext} from "../plant-analysis-context"
 
 export type State={
-  plant:Plant; room?:Room; home?:HomeContext; photos:{id:string;path:string}[]
+  advice?:{ru:string;en:string}; zone?:string; plant:Plant; room?:Room; home?:HomeContext; photos:{id:string;path:string}[]
   analyses:PlantAnalysisRecord[]; milestones:PlantMilestone[]; resolutions:PlantHypothesisResolution[]
   followUps:PlantFollowUp[]; events:{type:string;date:string;result?:string}[]
   memory?:Memory; revision:number; receipts:Record<string,string>
@@ -21,28 +23,48 @@ export function facts(s:State,at:number){
 }
 export function context(s:State,at:number){
   const p=s.plant
-  return {species:p.speciesName,scientific:p.scientificName,soil:p.lastSoilResult,checked:p.lastSoilCheckedAt,
+  const fresh=p.lastSoilCheckedAt===toDateKey(calendar(new Date(at),s.zone))
+  return {species:p.speciesName,scientific:p.scientificName,soil:fresh?p.lastSoilResult:null,checked:p.lastSoilCheckedAt,
     watered:p.lastWateredAt,light:s.room?.lightLevel,position:p.positionInRoom,
     events:s.events.slice(0,8),milestones:s.milestones.slice(0,6).map(m=>[m.type,m.eventDate]),
     previous:s.analyses[0]?.summary,plantMemory:facts(s,at)}
 }
-function evaluate(s:State,now:Date){
-  const latest=s.analyses[0]
-  const analysis=latest&&projectMemory(latest,s.memory,now.getTime())
-  const followUps=effectivePhotoFollowUps(s.plant,s.followUps,s.analyses,s.milestones)
-  return {analysis,followUps,row:homeRow({...s,followUps,analysis},now)}
+// Use local calendar fields for the shared web rules. Keep stored instants UTC.
+export function calendar(instant:Date,zone?:string){
+  if(!zone)return instant
+  try{
+    const fmt=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"})
+    const parts=Object.fromEntries(fmt.formatToParts(instant).map(x=>[x.type,Number(x.value)]))
+    return new Date(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,parts.second)
+  }catch{return instant}
 }
-export function detail(s:State,now:Date){
-  const {analysis,row,followUps}=evaluate(s,now)
+export function normalize(s:State){
+  const events=s.events.filter(e=>e.type==="watered"||e.type==="soil_checked").map(e=>({
+    type:e.type==="watered"?"watered" as const:"soil_checked" as const,id:"",plantId:s.plant.id,createdAt:e.date}))
+  const result=currentSoil(s.plant,events,s.resolutions)
+  return {...s,plant:result.plant!,resolutions:result.resolutions}
+}
+function evaluate(s:State,instant:Date){
+  const now=calendar(instant,s.zone)
+  const m=s.memory
+  const projected=m&&{...m,at:+calendar(new Date(m.at),s.zone),answeredAt:m.answeredAt?+calendar(new Date(m.answeredAt),s.zone):undefined}
+  const latest=s.analyses[0]
+  const analysis=latest&&projectMemory(latest,projected,now.getTime())
+  const followUps=effectivePhotoFollowUps(s.plant,s.followUps,s.analyses,s.milestones)
+  return {analysis,followUps,now,row:homeRow({...s,followUps,analysis},now)}
+}
+export function detail(s:State,instant:Date){
+  const {analysis,row,followUps,now}=evaluate(s,instant)
   const p=s.plant
   const selection=selectPlantDetailAnalysisContext({...s,followUps,now,secondaryDataReady:true,hypothesisResolutions:s.resolutions})
-  const care=analysis&&conversationV4(analysis,"ru")
+  const care=analysis&&conversationV4(analysis,"ru",now)
+  const freshness=visualPolicy(selection.meaningfulAnalysis,now,selection.recoveryContext)
   const card={id:p.id,name:plantDisplayName(p,"Растение"),species:p.speciesName,homeId:p.homeId,
     coverId:s.photos[0]?.id??null,revision:s.revision,status:row.health.status,reason:row.health.reason,
     tasks:row.tasks,primaryAction:detailAction(row),nextPhoto:row.photo?.dueAt??null,nextSoil:p.nextCheckAt??null,
     recoveryActive:hasActiveRecoveryFollowUp(followUps)||selection.recoveryContext}
-  return {card,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult,
-    checked:p.lastSoilCheckedAt,summary:selection.meaningfulAnalysis?.summary,care:care??null,events:s.events.slice(0,20)}
+  return {card,soilAdvice:p.lastSoilCheckedAt===toDateKey(now)?s.advice:null,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult,
+    checked:p.lastSoilCheckedAt,freshness,summary:freshness==="history"||freshness==="stale"?null:selection.meaningfulAnalysis?.summary,care:care??null,events:s.events.slice(0,20)}
 }
 export function feed(states:State[],now:Date){
   const index=new Map(states.map(s=>[s.plant.id,s]))
@@ -52,13 +74,16 @@ export function feed(states:State[],now:Date){
 
 export type Action={kind:"soil-check";soil:SoilCheckResult}|{kind:"water"}|{kind:"answers";answer:string}|
   {kind:"check-ins";analysis:PlantAnalysisRecord;turn?:Turn}
-export function transition(input:State,action:Action,id:string,now:Date,weather?:HomeWeatherContext):State{
-  const s=structuredClone(input),p=s.plant,day=toDateKey(now),stamp=now.toISOString(),at=now.getTime()
-  const {row,followUps}=evaluate(s,now)
+export function transition(input:State,action:Action,id:string,instant:Date,weather?:HomeWeatherContext):State{
+  const s=structuredClone(input),p=s.plant,stamp=instant.toISOString(),at=instant.getTime()
+  const {row,followUps,now}=evaluate(s,instant)
+  const day=toDateKey(now)
   const base={plantId:p.id,id,createdAt:stamp}
   if(action.kind==="soil-check"){
     const result=action.soil
     const plan=calculateSoilCheckCareResolution(p,result,s.milestones,s.resolutions,{room:s.room,weather,now})
+    if(p.lastWateredAt===day&&plan.nextAction==="water")throw new Conflict("already_watered")
+    s.advice=plan.message
     p.lastSoilCheckedAt=day
     p.lastSoilResult=result
     p.nextAction=plan.nextAction
@@ -75,6 +100,10 @@ export function transition(input:State,action:Action,id:string,now:Date,weather?
     if(!row.tasks.includes("water")||p.lastSoilResult!=="dry"||p.lastSoilCheckedAt!==day||p.lastWateredAt===day)throw new Conflict("check_soil_first")
     p.nextCheckAt=toDateKey(addDays(now,nextSoilCheckAfterWatering({plant:p,room:s.room,weather})))
     p.lastWateredAt=day
+    p.lastSoilResult=undefined
+    p.lastSoilCheckedAt=undefined
+    s.resolutions=s.resolutions.filter(r=>r.hypothesis!=="soil_condition")
+    s.advice=undefined
     p.nextAction=null
     p.careScheduleStatus="active"
     s.events.unshift({type:"watered",date:day})
@@ -86,8 +115,8 @@ export function transition(input:State,action:Action,id:string,now:Date,weather?
     const a=action.analysis,raw=a.rawResult
     if(a.plantId!==p.id||!raw)throw new Conflict("invalid_analysis")
     const result=classifyPlantCheckinResult(raw)
-    const active=followUps.find(f=>f.status==="scheduled")??row.photo
-    const reason=active?.reason??(p.status==="needs_attention"?"recovery_monitoring":"stable")
+    const active=followUps.find(f=>f.status==="scheduled"||f.status==="due")??row.photo
+    const reason=p.status==="needs_attention"&&(!active||active.reason==="stable")?"recovery_monitoring":active?.reason??"stable"
     const next=nextReasonAfterPhotoCheck(reason,raw,followUps,s.milestones,now)
     p.status=deriveRepeatedPhotoStatus({previousPlant:p,previousAnalysis:s.analyses[0],incomingCondition:a.condition,
       incomingRawResult:raw,followUps,milestones:s.milestones,now})
@@ -99,7 +128,7 @@ export function transition(input:State,action:Action,id:string,now:Date,weather?
       const prior=facts(s,at)
       s.memory={analysis:a.id,at,turn,facts:prior,choice:prior.some(f=>f.question===turn.q)?"skip":undefined}
     }
-    s.analyses.unshift(a)
+    s.analyses.unshift({...a,createdAt:day,recordedAt:stamp})
     s.events.unshift({type:"photo_check",date:day,result})
   }
   s.revision++

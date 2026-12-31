@@ -101,12 +101,12 @@ export function escalation(a:Source|undefined,now:Date){
   const d=selected(m)
   if(d.now&&(d.status==="action_needed"||d.status==="needs_attention"))return d.status
 }
-export function conversationV4(a:Source,locale:string):ConversationalCareState|undefined{
+export function conversationV4(a:Source,locale:string,now=new Date()):ConversationalCareState|undefined{
   const m=memory(a)
   if(!m||locale!=="ru")return
   const t=m.turn,d=selected(m)
   const hint=m.choice==="unsure"?t.guide:m.choice==="other"?t.photo:""
-  const question=Date.now()-m.at<14*day&&!m.choice&&t.q&&t.id?{
+  const question=now.getTime()-m.at<14*day&&!m.choice&&t.q&&t.id?{
     hypothesis:"preview_v4" as PlantHypothesis,question:t.q,reason:t.why||"",
     options:[...t.items.map(x=>[x.code,x.label]),...special].map(([code,label])=>({label,status:"unknown" as const,result:t.id+":"+code}))
   }:null
@@ -114,5 +114,5 @@ export function conversationV4(a:Source,locale:string):ConversationalCareState|u
   return {enabled:Boolean(question||m.choice||urgent),reason:question?"clarification_needed":"known_problem",question,
     goodNews:d.status==="healthy"?d.summary:null,concern:d.status==="healthy"?null:d.summary,
     caution:[hint,d.watch,d.days?"Сравни с фото от "+new Date(m.at).toLocaleDateString("ru-RU")+" к "+addDays(new Date(m.answeredAt??m.at),d.days).toLocaleDateString("ru-RU")+".":""].filter(Boolean).join(" ")||null,
-    todayActions:d.now&&toDateKey(new Date(m.answeredAt??m.at))===toDateKey(new Date())?[d.now]:[],guidedAction:null}
+    todayActions:d.now&&toDateKey(new Date(m.answeredAt??m.at))===toDateKey(now)?[d.now]:[],guidedAction:null}
 }

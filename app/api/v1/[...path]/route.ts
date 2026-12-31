@@ -57,6 +57,7 @@ async function handle(req:Request,{params}:Params){
     const prepare=async()=>{
       if(action)return {action,weather:action.kind==="answers"?undefined:await loadHomeWeatherContext(s.home,AbortSignal.timeout(2500))}
       if(!file||typeof file==="string")throw new Conflict("missing_photo")
+      if(!["image/jpeg","image/png","image/webp","image/heic","image/heif"].includes(file.type))throw reply({error:"unsupported_photo"},415)
       const data=new FormData()
       const photo=s.photos[0]
       if(!photo?.path.startsWith(user.id+"/"+id+"/"))throw new Conflict("missing_baseline")
@@ -70,7 +71,8 @@ async function handle(req:Request,{params}:Params){
       data.append("photoTypes","overview")
       const ctx=context(s,now.getTime())
       const prev=s.analyses[0]
-      const fields={locale:"ru",analysisMode:"plant_checkin",currentCommonName:ctx.species,currentScientificName:ctx.scientific??"",
+      const weather=await loadHomeWeatherContext(s.home,AbortSignal.timeout(2500))
+      const fields={environmentContext:JSON.stringify({position:ctx.position,light:ctx.light,heat:weather.heatLevel}),locale:"ru",analysisMode:"plant_checkin",currentCommonName:ctx.species,currentScientificName:ctx.scientific??"",
         currentLightCondition:ctx.light??"",comparisonTargetPhotoIds:JSON.stringify([photo.id]),
         previousAnalysis:JSON.stringify({...ctx,condition:prev?.condition??s.plant.status,plantStatus:prev?.rawResult?.plantStatus,
           visibleObservations:prev?.rawResult?.visibleObservations,summary:prev?.summary,createdAt:prev?.createdAt}),
