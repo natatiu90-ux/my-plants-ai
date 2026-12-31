@@ -21,7 +21,7 @@ export function planSlot(files: StoredSlot[], key: string, now: number) {
 // A deployment must never share objects or encryption contexts across environments.
 export function guardBucket(env?: string, branch?: string) {
   if (env === "production") return "my-plants-production-ai-v1";
-  if (env === "preview" && branch === "fix/ai-analysis-terra-preview") return "my-plants-preview-ai-v1";
+  if (env === "preview" && (branch === "fix/ai-analysis-terra-preview" || branch ==="preview/mobile-care-p0")) return "my-plants-preview-ai-v1";
   return null;
 }
 
@@ -30,3 +30,4 @@ export function expiredObjects(files: StoredSlot[], now: number) {
   return files.filter(file => /^\d+\.(?:lock|[a-f0-9]{64}\.(?:ok|fail))$/.test(file.name) &&
     now - Date.parse(file.created_at) > 2 * hour).map(file => file.name);
 }
+

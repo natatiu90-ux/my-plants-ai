@@ -46,7 +46,9 @@ export function remember(owner:string,a:Source,raw:unknown,now=Date.now()){
 }
 // Symbol survives object spreads but never appears in JSON or repository writes.
 export function project(owner:string,a:PlantAnalysisRecord,now=Date.now()){
-  const m=read(owner,a.plantId,now)
+  return projectMemory(a,read(owner,a.plantId,now),now)
+}
+export function projectMemory(a:PlantAnalysisRecord,m?:Memory,now=Date.now()){
   if(!m||now-m.at>=46*day)return a
   if(m.analysis===a.id)return {...a,[marker]:m}
   return Date.parse(a.createdAt)>=m.at ? {...a,[history]:m.facts} : a
@@ -62,12 +64,17 @@ export function contextV4(a?:Source){
 const special=[["unsure","Не уверена"],["other","Другое"],["skip","Пропустить"]]
 export function answerV4(owner:string,a:Source|undefined,payload:string,now=Date.now()){
   const m=a&&read(owner,a.plantId,now)
+  const updated=chooseAnswer(a,m,payload,now)
+  localStorage.setItem(key(owner,a!.plantId),JSON.stringify(updated))
+}
+export function chooseAnswer(a:Source|undefined,m:Memory|undefined,payload:string,now=Date.now()):Memory{
   if(!a||!m||m.analysis!==a.id||m.choice||!m.turn.id||!m.turn.q||now-m.at>=14*day)throw Error("Expired question")
   const item=m.turn.items.find(x=>payload===m.turn.id+":"+x.code)
   const code=item?.code??special.find(([k])=>payload===m.turn.id+":"+k)?.[0]
   if(!code)throw Error("Invalid choice")
-  if(item)m.facts.push({question:m.turn.q,answer:item.label,at:now,follow:item.follow})
-  localStorage.setItem(key(owner,a.plantId),JSON.stringify({...m,answeredAt:now,choice:code,facts:m.facts.slice(-4)}))
+  const facts=m.facts.slice()
+  if(item)facts.push({question:m.turn.q,answer:item.label,at:now,follow:item.follow})
+  return {...m,answeredAt:now,choice:code,facts:facts.slice(-4)}
 }
 function selected(m:Memory){return m.turn.items.find(x=>x.code===m.choice)?.result??m.turn.base}
 export function visualPlan(a:Source|undefined,now:Date){

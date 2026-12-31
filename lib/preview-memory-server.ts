@@ -7,7 +7,7 @@ const production=()=>process.env.VERCEL_ENV==="production"
 const day=86400000
 export function memoryEnabled(){
   if(production())return true
-  return process.env.VERCEL_ENV==="preview" && process.env.VERCEL_GIT_COMMIT_REF==="preview/deepseek-comparison"
+  return process.env.VERCEL_ENV==="preview" && (process.env.VERCEL_GIT_COMMIT_REF==="preview/deepseek-comparison" || process.env.VERCEL_GIT_COMMIT_REF==="preview/mobile-care-p0")
 }
 function derive(owner:string,use:string){
   if(!memoryEnabled()||!owner)throw Error("memory disabled")

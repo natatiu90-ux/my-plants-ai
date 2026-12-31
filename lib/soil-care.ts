@@ -30,10 +30,10 @@ function normalizedPlantName(plant: Plant) {
   return `${plant.scientificName ?? ""} ${plant.speciesName ?? ""}`.toLocaleLowerCase();
 }
 
-function daysSince(dateKey?: string) {
+function daysSince(dateKey?: string, now = new Date()) {
   if (!dateKey) return null;
   const date = new Date(`${dateKey.slice(0, 10)}T12:00:00`);
-  const today = new Date();
+  const today = new Date(now);
   today.setHours(12, 0, 0, 0);
   return Math.max(0, Math.round((today.getTime() - date.getTime()) / (24 * 60 * 60 * 1000)));
 }
@@ -74,12 +74,13 @@ function hasPoorDrainage(resolutions: PlantHypothesisResolution[]) {
   return resolutions.some((resolution) => resolution.hypothesis === "drainage" && resolution.status === "confirmed" && resolution.userResult === "no");
 }
 
-function wasRepottedRecently(milestones: PlantMilestone[]) {
-  return milestones.some((milestone) => milestone.type === "repotted" && milestone.eventDate && (daysSince(milestone.eventDate) ?? Number.POSITIVE_INFINITY) <= 14);
+function wasRepottedRecently(milestones: PlantMilestone[], now?: Date) {
+  return milestones.some((milestone) => milestone.type === "repotted" && milestone.eventDate && (daysSince(milestone.eventDate, now) ?? Number.POSITIVE_INFINITY) <= 14);
 }
 
 export function deriveNextPlantAction(input: {
   plant: Plant;
+  now?: Date;
   soilResult: SoilCheckResult;
   profile?: SoilCareProfile;
   milestones?: PlantMilestone[];
@@ -88,8 +89,8 @@ export function deriveNextPlantAction(input: {
   weather?: HomeWeatherContext | null;
 }): NextPlantActionResolution {
   const profile = input.profile ?? soilCareProfileForPlant(input.plant);
-  const lastWateredDaysAgo = daysSince(input.plant.lastWateredAt);
-  const recentRepotting = wasRepottedRecently(input.milestones ?? []);
+  const lastWateredDaysAgo = daysSince(input.plant.lastWateredAt, input.now);
+  const recentRepotting = wasRepottedRecently(input.milestones ?? [], input.now);
   const drainageConcern = hasPoorDrainage(input.hypothesisResolutions ?? []);
   const adjustCheckDays = (days: number | null) =>
     adjustSoilCheckDaysForWeather(days, { weather: input.weather, plant: input.plant, room: input.room });
@@ -161,8 +162,8 @@ export function deriveNextPlantAction(input: {
   };
 }
 
-function dateInDays(days: number | null) {
-  return days == null ? null : toDateKey(addDays(new Date(), days));
+function dateInDays(days: number | null, now = new Date()) {
+  return days == null ? null : toDateKey(addDays(now, days));
 }
 
 function displayName(plant: Plant, locale: "en" | "ru") {
@@ -246,11 +247,11 @@ export function calculateSoilCheckCareResolution(
   result: SoilCheckResult,
   milestones: PlantMilestone[],
   hypothesisResolutions: PlantHypothesisResolution[],
-  context: { room?: Room | null; weather?: HomeWeatherContext | null } = {}
+  context: { now?: Date; room?: Room | null; weather?: HomeWeatherContext | null } = {}
 ): SoilCheckCareResolution {
   const profile = soilCareProfileForPlant(plant);
   const drainageConcern = hasPoorDrainage(hypothesisResolutions);
-  const next = deriveNextPlantAction({ plant, soilResult: result, profile, milestones, hypothesisResolutions, room: context.room, weather: context.weather });
+  const next = deriveNextPlantAction({ now: context.now, plant, soilResult: result, profile, milestones, hypothesisResolutions, room: context.room, weather: context.weather });
   const weather = context.weather;
   const heatRisk = weather?.status === "available" && (weather.heatLevel === "hot" || weather.heatLevel === "extreme")
     ? soilDryingRisk({ weather, plant, room: context.room }) : "normal";
@@ -259,7 +260,7 @@ export function calculateSoilCheckCareResolution(
     profile,
     status: plant.status,
     nextAction: next.nextAction,
-    nextCheckAt: dateInDays(next.checkInDays),
+    nextCheckAt: dateInDays(next.checkInDays, context.now),
     checkInDays: next.checkInDays,
     careScheduleStatus: "active",
     replacementRecommendationId: next.replacementRecommendationId,
@@ -276,5 +277,6 @@ export function nextSoilCheckAfterWatering(input: {
   const baseDays = profile === "drought_tolerant" ? 5 : profile === "moisture_loving" ? 2 : 4;
   return adjustSoilCheckDaysForWeather(baseDays, { weather: input.weather, plant: input.plant, room: input.room }) ?? baseDays;
 }
+
 
 
