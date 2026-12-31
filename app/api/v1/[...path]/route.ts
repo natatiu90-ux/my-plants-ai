@@ -1,5 +1,6 @@
-import {createPlant,drafts,locations,reply} from "@/lib/mobile/add"
-import {register,reminders} from "@/lib/mobile/reminders"
+import {batch,observed} from "@/lib/mobile/reliability"
+import {createPlant,drafts,locations,reply,type Entry} from "@/lib/mobile/add"
+import {register,reminders,preferences} from "@/lib/mobile/reminders"
 import {jpeg} from "@/lib/mobile/image"
 import {createHash,randomUUID} from "node:crypto"
 import {getUserFromRequest,createSupabaseAdminClient} from "@/lib/supabase/server"
@@ -16,13 +17,16 @@ export const runtime="nodejs"
 export const dynamic="force-dynamic"
 export const maxDuration=120
 type Params={params:{path:string[]}}
-async function handle(req:Request,{params}:Params){
+async function handle(req:Request,args:Params){
+  return observed(req,args.params.path,()=>dispatch(req,args))
+}
+async function dispatch(req:Request,{params}:Params){
   if(!preview())return reply({error:"disabled"},404)
   const [route,id,kind]=params.path
   const length=params.path.length,write=req.method==="POST"
   const listing=route==="home"||route==="notifications"
-  const valid=length===1?(write?["analyses","plants","devices"]:["home","homes","notifications"]).includes(route):
-    validId(id)&&(route==="analyses"&&!write&&length===2||route==="plants"&&(write?
+  const valid=length===1?(write?["analyses","plants","devices","preferences"]:["home","homes","notifications","preferences"]).includes(route):
+    validId(id)&&(route==="analyses"&&(write?length===3&&kind==="cancel":length===2)||route==="plants"&&(write?
     length===3&&["water","soil-check","answers","check-ins"].includes(kind):length===2||length===3&&kind==="photos"))
   if(!valid)return reply({error:"unknown_route"},404)
   try{
@@ -34,6 +38,7 @@ async function handle(req:Request,{params}:Params){
     const storage=await journal(createSupabaseAdminClient(),user.id)
     const now=new Date()
     if(route==="analyses")return await drafts(req,id,user.id,storage,now,analyze)
+    if(route==="preferences")return await preferences(req,db,user.id,storage)
     if(route==="devices")return await register(req,storage)
     if(route==="homes"){
       const loc=await locations(db,user.id)
@@ -41,10 +46,8 @@ async function handle(req:Request,{params}:Params){
     }
     if(route==="plants"&&!id)return await createPlant(req,db,user.id,storage,now)
     const bases=await source(db,user.id,id)
-    for(const key of await storage.names("catalog",id)){
-      const plant=await storage.get<State>("catalog",key)
-      if(plant&&plant.plant.id===key)bases.push(plant)
-    }
+    const catalog=await batch(await storage.names("catalog",id),key=>storage.get<Entry>("catalog",key))
+    for(const entry of catalog)if(entry&&!("cancelled" in entry))bases.push(entry)
     if(!listing&&!bases.length)return reply({error:"not_found"},404)
     const cover=async(s:State,photo=s.photos[0])=>{
       if(photo?.mobile)return (await storage.image(photo.path).sign()).data?.signedUrl??null
@@ -53,15 +56,15 @@ async function handle(req:Request,{params}:Params){
       return (await db.storage.from("plant-photos").createSignedUrl(path,900)).data?.signedUrl??null
     }
     if(listing){
-      const states=await Promise.all(bases.map(storage.load))
+      const states=await batch(bases,storage.load)
       const result=feed(states,now)
       if(route==="notifications")return await reminders(db,user.id,storage,now,result)
-      const urls=new Map(await Promise.all(states.map(async s=>[s.plant.id,await cover(s)] as const)))
+      const urls=new Map(await batch(states,async s=>[s.plant.id,await cover(s)] as const))
       return reply({...result,plants:result.plants.map(p=>({...p,coverUrl:urls.get(p.id)}))})
     }
     const s=await storage.load(bases[0])
     if(kind==="photos")return reply({coverId:s.photos[0]?.id,baselineId:s.baselineId??s.photos[0]?.id,
-      photos:await Promise.all(s.photos.map(async p=>({id:p.id,type:p.type,at:p.at,url:await cover(s,p)})))})
+      photos:await batch(s.photos,async p=>({id:p.id,type:p.type,at:p.at,url:await cover(s,p)}))})
     if(!write)return reply({...detail(s,now),coverUrl:await cover(s)})
     const check=kind==="check-ins"
     const form=check?await req.formData().catch(()=>null):null

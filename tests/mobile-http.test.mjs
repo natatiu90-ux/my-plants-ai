@@ -11,6 +11,7 @@ const id=randomUUID(),owner=randomUUID(),objects=new Map()
 let calls=0,initial=0,enabled=true
 const homeId=randomUUID(),roomId=randomUUID()
 const store={
+ remove:async paths=>{for(const path of paths){assert.ok(path.startsWith("mobile-p0/"));objects.delete(path)}return {}},
  list:async dir=>({data:[...objects.keys()].filter(k=>k.startsWith(dir+'/')).sort().reverse().map(k=>({name:k.split('/').pop()}))}),
  download:async path=>({data:path.startsWith(owner+'/')?new Blob(['baseline'],{type:'image/jpeg'}):new Blob([objects.get(path)])}),
  createSignedUrl:async()=>({data:{signedUrl:'https://example.test/cover'}}),
@@ -207,4 +208,75 @@ test('Real image pipeline removes metadata and rejects malformed JPEG',async t=>
  assert.equal(metadata.height,1440)
  assert.equal(metadata.exif,undefined)
  assert.equal(await jpeg(new File(['broken'],'b.jpg',{type:'image/jpeg'})),null)
+})
+test('P2 overlapping identical uploads share one analysis and cancel cleans only this draft',async()=>{
+ const key=randomUUID(),before=initial
+ const images=()=>[...objects.keys()].filter(k=>k.endsWith('.jpg')).length
+ const n=images()
+ const [a,b]=await Promise.all([run('analyses',draft(key)),run('analyses',draft(key))])
+ assert.equal(a[0],200)
+ assert.deepEqual(a,b)
+ assert.equal(initial,before+1)
+ assert.equal(images(),n+2)
+ const path='analyses/'+key
+ globalThis.offlineOwner=randomUUID()
+ try{assert.equal((await run(path+'/cancel',{}))[0],404)}finally{globalThis.offlineOwner=owner}
+ assert.equal(images(),n+2)
+ for(let i=0;i<2;i++)assert.equal((await run(path+'/cancel',{}))[0],200)
+ assert.equal(images(),n)
+ assert.equal((await run(path))[0],410)
+ assert.equal((await run('plants',{name:'X',actionId:randomUUID(),analysisId:key}))[0],410)
+ assert.equal((await run('analyses',draft(key)))[0],410)
+ assert.equal((await run('home'))[0],200)
+})
+test('P2 concurrent confirmation vs cancel never deletes a committed image',async()=>{
+ const key=randomUUID()
+ await run('analyses',draft(key))
+ const b={analysisId:key,actionId:randomUUID(),name:'Тест'}
+ const cancel=()=>run('analyses/'+key+'/cancel',{})
+ const [save,stop]=await Promise.all([run('plants',b),cancel()])
+ if(save[0]===201){
+   assert.equal(stop[0],409)
+   assert.equal((await cancel())[0],409)
+   const photos=(await run('plants/'+save[1].card.id+'/photos'))[1].photos
+   assert.equal(photos.length,2)
+   for(const p of photos)assert.ok([...objects.keys()].some(path=>path.endsWith('/'+p.id+'.jpg')))
+ }else{
+   assert.ok([409,410].includes(save[0]))
+   assert.equal(stop[0],200)
+   assert.equal((await run('plants',b))[0],410)
+ }
+})
+test('P2 global settings in Preview, quiet time and account separation',async()=>{
+ const path='preferences'
+ const defaults=(await run(path))[1]
+ assert.equal(defaults.enabled,true)
+ const values={...defaults,enabled:true,preferred:'12:00',zone:'Europe/Riga',locale:'en'}
+ assert.equal((await run(path,{...values,zone:'bad/zone'}))[0],400)
+ assert.equal((await run(path,{...values,preferred:'25:00'}))[0],400)
+ assert.equal((await run(path,{...values,preferred:'23:00'}))[0],409)
+ assert.equal((await run(path,{...values,enabled:false}))[0],200)
+ assert.equal((await run('notifications'))[1].ready,false)
+ assert.deepEqual((await run(path,values))[1],values)
+ assert.deepEqual((await run(path))[1],values)
+ assert.equal((await run('notifications'))[1].zone,values.zone)
+ globalThis.offlineOwner=randomUUID()
+ try{assert.deepEqual((await run(path))[1],defaults)}finally{globalThis.offlineOwner=owner}
+})
+test('P2 request diagnostics and early body limit',async()=>{
+ const req=new Request('https://example.test/api/v1/preferences',{method:'POST',headers:{'content-length':'18000'},body:'x'.repeat(18000)})
+ const res=await api.POST(req,{params:{path:['preferences']}})
+ assert.equal(res.status,413)
+ assert.ok(res.headers.get('x-request-id'))
+ assert.ok(res.headers.get('cache-control').includes('no-store'))
+})
+test('P2 prune only old revisions, retain latest state and receipts',async()=>{
+ const {journal}=await import('../lib/mobile/journal.ts')
+ const j=await journal(db,randomUUID())
+ const state={plant:{id:randomUUID()},revision:0,analyses:[],events:[],milestones:[],photos:[],receipts:{a:'v'}}
+ for(let i=1;i<=16;i++)await j.commit({...state,revision:i})
+ assert.equal((await j.names(state.plant.id)).length,12)
+ const last=await j.load(state)
+ assert.equal(last.revision,16)
+ assert.equal(last.receipts.a,'v')
 })

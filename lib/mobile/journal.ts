@@ -66,6 +66,13 @@ export async function journal(db:ReturnType<typeof createSupabaseAdminClient>,ow
     if(!path.startsWith(folder("images")+"/"))throw Error("Invalid image")
     return {sign:()=>store.createSignedUrl(path,900),download:()=>store.download(path)}
   }
+  // Only accept generated relative names from encrypted records for this owner.
+  async function discardPhotos(paths:string[]){
+    if(!paths.length)return
+    const prefix=folder("images")+"/"
+    if(!paths.every(p=>p.startsWith(prefix)&&/^[a-f0-9-]{36}\.jpg$/.test(p.slice(prefix.length))))throw Error("Invalid photo")
+    if((await store.remove(paths)).error)throw Error("Cleanup failed")
+  }
   async function commit(s:State){
     const snapshot:State={
       ...s,plant:{...s.plant,notes:undefined},photos:s.photos.filter(x=>x.mobile),room:undefined,home:undefined,
@@ -73,8 +80,18 @@ export async function journal(db:ReturnType<typeof createSupabaseAdminClient>,ow
       milestones:s.milestones.map(m=>({...m,note:undefined,customTitle:undefined,customDescription:undefined})),
       memory:s.memory&&Date.now()-s.memory.at<46*86400000?s.memory:undefined
     }
-    await put(s.plant.id,String(s.revision).padStart(12,"0"),snapshot)
+    const version=String(s.revision).padStart(12,"0")
+    await put(s.plant.id,version,snapshot)
+    // Never roll back a successful command on a maintenance error.
+    if(s.revision>12&&s.revision%4===0){
+      try{
+        const dir=folder(s.plant.id)
+        const r=await store.list(dir,{limit:100,sortBy:{column:"name",order:"asc"}})
+        const old=(r.data??[]).filter(f=>/^\d{12}$/.test(f.name)&&Number(f.name)<=s.revision-12)
+        if(old.length)await store.remove(old.map(f=>dir+"/"+f.name))
+      }catch{ /* retry on a later revision */ }
+    }
   }
-  return {load,commit,names,get,put,savePhoto,image}
+  return {load,commit,names,get,put,savePhoto,image,discardPhotos}
 }
 export type Journal=Awaited<ReturnType<typeof journal>>

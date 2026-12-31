@@ -1,3 +1,4 @@
+import {once} from "./reliability"
 import {randomUUID,createHash} from "node:crypto"
 import {authentic} from "../preview-memory-server"
 import {mapHome,mapRoom} from "../repositories/mappers"
@@ -10,7 +11,19 @@ import type {reader} from "./source"
 
 export const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}})
 type DB=ReturnType<typeof reader>
-type Draft={hash:string;at:number;state:State}
+type Draft={hash:string;at:number;state:State;cancelled?:false}
+type Cancelled={cancelled:true}
+export type Entry=State|Cancelled
+// Confirmation and cancellation compete for the same immutable catalog key.
+async function cancel(j:Journal,d:Draft){
+  const key=d.state.plant.id
+  const existing=await j.get<Entry>("catalog",key)
+  if(existing&&!("cancelled" in existing))throw new Conflict("already_added")
+  if(!existing)await j.put("catalog",key,{cancelled:true})
+  await j.discardPhotos(d.state.photos.map(p=>p.path))
+  await j.put("drafts",d.state.analyses[0].id,{cancelled:true},true)
+  return reply({cancelled:true})
+}
 export async function locations(db:DB,owner:string){
   const [homes,rooms,settings]=await Promise.all([
     db.from("homes").select("*").eq("user_id",owner).order("id").range(0,499),
@@ -20,7 +33,10 @@ export async function locations(db:DB,owner:string){
   return {homes:homes.data.map(mapHome),rooms:rooms.data.map(mapRoom),zone:String(settings.data?.timezone||"UTC")}
 }
 export async function drafts(req:Request,id:string|undefined,owner:string,j:Journal,now:Date,analyze:(req:Request)=>Promise<Response>){
-  const show=async(d:Draft)=>{
+  const show=async(d:Draft|Cancelled)=>{
+    if(d.cancelled)return reply({error:"cancelled"},410)
+    const entry=await j.get<Entry>("catalog",d.state.plant.id)
+    if(entry&&"cancelled" in entry)return reply({error:"cancelled"},410)
     if(+now-d.at>=86400000)return reply({error:"expired"},410)
     const s=d.state
     return reply({analysisId:s.analyses[0].id,species:s.plant.speciesName,scientificName:s.plant.scientificName,
@@ -28,7 +44,8 @@ export async function drafts(req:Request,id:string|undefined,owner:string,j:Jour
       coverUrl:(await j.image(s.photos[0].path).sign()).data?.signedUrl??null})
   }
   if(id){
-    const d=await j.get<Draft>("drafts",id)
+    const d=await j.get<Draft|Cancelled>("drafts",id)
+    if(req.method==="POST"&&d)return d.cancelled?reply({cancelled:true}):cancel(j,d)
     return d?show(d):reply({error:"not_found"},404)
   }
   const f=await req.formData().catch(()=>null)
@@ -44,8 +61,10 @@ export async function drafts(req:Request,id:string|undefined,owner:string,j:Jour
     hash.update(JSON.stringify([file.size,file.type])).update(Buffer.from(await file.arrayBuffer()))
   }
   const digest=hash.digest("hex")
-  const old=await j.get<Draft>("drafts",key)
+  return once([owner,key,digest].join(":"),async()=>{
+  const old=await j.get<Draft|Cancelled>("drafts",key)
   if(old){
+    if(old.cancelled)return reply({error:"cancelled"},410)
     if(old.hash!==digest)throw new Conflict("action_id_reused")
     return show(old)
   }
@@ -81,18 +100,21 @@ export async function drafts(req:Request,id:string|undefined,owner:string,j:Jour
   const draft={state,at:+now,hash:digest}
   await j.put("drafts",key,draft)
   return show(draft)
+  })
 }
 export async function createPlant(req:Request,db:DB,owner:string,j:Journal,now:Date){
   const b=await req.json().catch(()=>null)
   if(!b||![b.actionId,b.analysisId].every(v=>typeof v==="string"&&validId(v))||typeof b.name!=="string"||!b.name.trim()||b.name.length>80||
     (b.position!=null&&(!b.roomId||!["window_sill","near_window","shelf","table","floor","hanging","other"].includes(b.position)))||
     [b.roomId,b.homeId].some(v=>v!=null&&(typeof v!=="string"||!validId(v))))return reply({error:"invalid_input"},400)
-  const draft=await j.get<Draft>("drafts",b.analysisId)
+  const draft=await j.get<Draft|Cancelled>("drafts",b.analysisId)
   if(!draft)return reply({error:"not_found"},404)
+  if(draft.cancelled)return reply({error:"cancelled"},410)
   const s=draft.state,p=s.plant
   const hash=createHash("sha256").update(JSON.stringify(["add",b.analysisId,b.name.trim(),b.homeId,b.roomId,b.position])).digest("hex")
-  const existing=await j.get<State>("catalog",p.id)
+  const existing=await j.get<Entry>("catalog",p.id)
   if(existing){
+    if("cancelled" in existing)return reply({error:"cancelled"},410)
     if(existing.receipts[b.actionId]!==hash)throw new Conflict("already_added")
     return reply({...detail(await j.load(existing),now),replayed:true})
   }
