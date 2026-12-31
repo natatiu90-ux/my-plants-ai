@@ -280,3 +280,27 @@ test('P2 prune only old revisions, retain latest state and receipts',async()=>{
  assert.equal(last.revision,16)
  assert.equal(last.receipts.a,'v')
 })
+test('P2 read-only mobile client validates the full feed without modifying storage',async()=>{
+ const {inspectPreview}=await import('../scripts/mobile-preview-read.mjs')
+ const before=[...objects.entries()]
+ const result=await inspectPreview('offline',async(url,init)=>{
+   assert.equal(init.method,'GET')
+   assert.equal(init.redirect,'error')
+   const path=new URL(url).pathname.split('/').slice(3)
+   return api.GET(new Request(url,init),{params:{path}})
+ })
+ assert.ok(result.plants>=2)
+ assert.deepEqual([...objects.entries()],before)
+})
+test('P2 cancellation of saved draft is denied even after a retry',async()=>{
+ const key=randomUUID()
+ await run('analyses',draft(key))
+ const b={analysisId:key,actionId:randomUUID(),name:'Тест'}
+ const [status,created]=await run('plants',b)
+ assert.equal(status,201)
+ assert.equal((await run('analyses/'+key+'/cancel',{}))[0],409)
+ assert.equal((await run('plants',b))[1].replayed,true)
+ const photos=(await run('plants/'+created.card.id+'/photos'))[1].photos
+ assert.equal(photos.length,2)
+ for(const p of photos)assert.ok([...objects.keys()].some(path=>path.endsWith('/'+p.id+'.jpg')))
+})
