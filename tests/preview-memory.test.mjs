@@ -89,3 +89,71 @@ test('new unclear snapshot carries earlier facts without old question',()=>{
  assert.equal(contextV4(latest).plantMemory.length,1)
  assert.equal(deriveConversationalCareState({plant,analysis:latest,locale:'ru',milestones:[],hypothesisResolutions:[]}).question,null)
 })
+import {homeRow,homeFeed,detailAction} from '../lib/home-feed.ts'
+import {safeCareText} from '../lib/preview-prompt.ts'
+import {signTurn,authentic,previewOnly} from '../lib/preview-memory-server.ts'
+import {addDays} from '../lib/date-format.ts'
+import {localSnapshot,mergeSnapshot} from '../lib/preview-memory.ts'
+function feed(after=0,extra={},followUps=[]){
+  return homeRow({plant:{...plant,...extra},analysis:current(),resolutions:[],milestones:[],followUps},addDays(new Date(now),after))
+}
+test('V4 / visual review today becomes photo check on its date',()=>{
+ assert.equal(detailAction(feed()),'review')
+ select(1)
+ assert.equal(homeFeed([feed()]).count,1)
+ assert.equal(feed().futurePhoto,toDateKey(addDays(new Date(now),1)))
+ assert.deepEqual(feed(1).tasks,['add_photo'])
+ assert.equal(detailAction(feed(1)),'add_photo')
+})
+test('V4 / stable answer moves the photo and clears review',()=>{
+ select(0)
+ assert.equal(feed().health.status,'watch')
+ assert.deepEqual(feed().tasks,[])
+ assert.equal(feed().nextDate,toDateKey(addDays(new Date(now),3)))
+ assert.equal(detailAction(feed()),'remind')
+ assert.equal(detailAction(feed(3)),'add_photo')
+})
+test('V4 / no duplicate due photo or early end of recovery',()=>{
+ select(0)
+ const recovery={id:'f',plantId:'p',reason:'recovery_monitoring',status:'scheduled',dueAt:date,taskType:'add_photo',completedPhotoIds:[],createdAt:new Date(now).toISOString()}
+ assert.deepEqual(feed(0,{},[recovery]).tasks,['add_photo'])
+ assert.equal(feed(0,{},[{...recovery,dueAt:toDateKey(addDays(new Date(now),2))}]).health.status,'adapting')
+})
+test('V4 / watering still requires dry soil, has priority and does not erase review',()=>{
+ select(1)
+ const dry={nextAction:'water',lastSoilResult:'dry',lastSoilCheckedAt:date}
+ assert.deepEqual(feed(0,dry).tasks,['water','review'])
+ assert.equal(detailAction(feed(0,dry)),'water')
+ assert.ok(!feed(0,{...dry,lastWateredAt:date}).tasks.includes('water'))
+ assert.ok(!feed(0,{...dry,lastSoilResult:'very_wet'}).tasks.includes('water'))
+})
+test('V4 / history is safe, commands and mixed scripts rejected',()=>{
+ assert.ok(safeCareText('Сегодня растение пересадили.'))
+ for(const s of ['Пересади растение.','Сейчас полей!','Листья ц，也каса','Листья крoтона','Обработай листья.'])assert.equal(safeCareText(s),false)
+})
+test('V4 / server receipts scoped by account, Preview branch and payload',()=>{
+ const env={...process.env}
+ try{
+   process.env.VERCEL_ENV='preview'
+   process.env.VERCEL_GIT_COMMIT_REF='preview/deepseek-comparison'
+   process.env.SUPABASE_SERVICE_ROLE_KEY='offline-test'
+   const t=signTurn('one',validatedTurn(sample))
+   assert.ok(authentic('one',JSON.parse(JSON.stringify(t))))
+   assert.equal(authentic('two',t),false)
+   assert.equal(authentic('one',{...t,q:'changed'}),false)
+   process.env.VERCEL_ENV='production'
+   assert.equal(previewOnly(),false)
+   assert.throws(()=>signTurn('one',t))
+ }finally{for(const k of ['VERCEL_ENV','VERCEL_GIT_COMMIT_REF','SUPABASE_SERVICE_ROLE_KEY']){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k]}}
+})
+test('V4 / fresh cache restores answer once without reopening question',()=>{
+ const initial=localSnapshot('u','p')
+ select(0)
+ const answered=localSnapshot('u','p')
+ localStorage.removeItem('plants.preview.v4.'+JSON.stringify(['u','p']))
+ assert.deepEqual(contextV4(current()),{})
+ mergeSnapshot('u','p',answered)
+ mergeSnapshot('u','p',initial)
+ assert.equal(contextV4(current()).plantMemory.length,1)
+ assert.equal(view().question,null)
+})

@@ -1,5 +1,6 @@
 "use client";
 
+import {syncV4} from "@/lib/preview-memory-sync";
 import { project, remember, withoutTurn, answerV4 } from "@/lib/preview-memory";
 import type { User } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -356,7 +357,8 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       loadSecondarySource(() => nextRepositories.careEvents.listCareEvents()),
       loadSecondarySource(() => nextRepositories.analyses.listAnalyses()),
       loadSecondarySource(() => nextRepositories.recommendationRevisions.listRevisions()),
-      loadSecondarySource(() => nextRepositories.hypothesisResolutions.listResolutions())
+      loadSecondarySource(() => nextRepositories.hypothesisResolutions.listResolutions()),
+      syncV4(nextRepositories.userId)
     ]);
     console.info("plants_loaded_count", { count: plants.length, userId: nextRepositories.userId });
     if (!plants.length) {
@@ -956,7 +958,10 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
             },
             model: analysis.model
           }));
-          if (analysisRecord) remember(repositories.userId, analysisRecord, analysis.rawResult);
+          if (analysisRecord) {
+            remember(repositories.userId, analysisRecord, analysis.rawResult);
+            await syncV4(repositories.userId,plant.id);
+          }
           const followUpReason = reasonForAnalysis(plant, analysis.rawResult);
           if (followUpReason && !repositories.followUps.usesPhotoHistory) {
             try {
@@ -1509,6 +1514,7 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
       });
 
       remember(repositories.userId, analysisRecord, input.rawResult);
+      await syncV4(repositories.userId,plantId);
       const latestState = latestStateRef.current;
       const previousPlant = latestState.plants.find((plant) => plant.id === plantId);
       const previousAnalysis = latestState.analyses.find((analysis) => analysis.plantId === plantId);
@@ -1753,6 +1759,8 @@ export function PlantStoreProvider({ children }: { children: React.ReactNode }) 
 
       if (String(hypothesis) === "preview_v4") {
         answerV4(repositories.userId, latestStateRef.current.analyses.find(a => a.plantId === plantId), userResult);
+        invalidateMemory(i => i + 1);
+        await syncV4(repositories.userId,plantId);
         invalidateMemory(i => i + 1);
         return;
       }

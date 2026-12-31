@@ -1,3 +1,4 @@
+import {signTurn} from "@/lib/preview-memory-server";
 import {promptV4,validatedTurn} from "@/lib/preview-prompt";
 import OpenAI from "openai";
 import { getUserFromRequest } from "@/lib/supabase/server";
@@ -1078,7 +1079,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const requestKey = await analysisRequestKey(user.id, `${RECOMMENDATION_PROMPT_VERSION}:${model}${v4 ? ":memory-v4.1" : ""}`, {
+  const requestKey = await analysisRequestKey(user.id, `${RECOMMENDATION_PROMPT_VERSION}:${model}${v4 ? ":memory-v4.2" : ""}`, {
     analysisMode, locale, currentCommonName, currentScientificName, currentDetectedSpecies, userProvidedSpecies,
     currentLightCondition, environmentContext, previousAnalysis, followUpReason, followUpDueAt,
     comparisonTargetPhotoIds, recentCareEvents, photoTypes, photoSources
@@ -1368,7 +1369,7 @@ export async function POST(request: Request) {
     failureStage = "parse_openai_response";
     traceEvent(trace, "json_parse_started");
     const analysis = parsePlantAnalysisOutput(response);
-    if (v4) analysis.previewCare = validatedTurn(analysis.previewCare, prior?.question);
+    if (v4) analysis.previewCare = signTurn(user.id,validatedTurn(analysis.previewCare, prior?.question));
     const baseAnalysisWithMetadata = {
       ...analysis,
       analysisMode,
