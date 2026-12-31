@@ -52,7 +52,7 @@ export async function drafts(req:Request,id:string|undefined,owner:string,j:Jour
   const data=new FormData(),images:Blob[]=[]
   data.set("locale","ru")
   data.set("analysisMode","initial_add_fast")
-  for(const [i,file] of files.entries()){
+  for(const [i,file] of Array.from(files.entries())){
     const b=await jpeg(file as File)
     if(!b)return reply({error:"unsupported_photo"},415)
     images.push(b)
@@ -65,7 +65,7 @@ export async function drafts(req:Request,id:string|undefined,owner:string,j:Jour
   const {previewCare,...raw}=(await response.json()).analysis
   if(previewCare&&!authentic(owner,previewCare))throw new Conflict("invalid_turn")
   const photos:State["photos"]=[]
-  for(const [i,b] of images.entries()){
+  for(const [i,b] of Array.from(images.entries())){
     const photoId=randomUUID()
     photos.push({id:photoId,path:await j.savePhoto(b,photoId),mobile:true,type:String(types[i]??"overview"),at:now.toISOString()})
   }
