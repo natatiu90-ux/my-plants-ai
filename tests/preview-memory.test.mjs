@@ -157,3 +157,14 @@ test('V4 / fresh cache restores answer once without reopening question',()=>{
  assert.equal(contextV4(current()).plantMemory.length,1)
  assert.equal(view().question,null)
 })
+test('same-day afternoon analysis remains visible at the noon feed anchor',()=>{
+ const evening=new Date(now)
+ evening.setHours(21,30,0,0)
+ const noon=new Date(evening)
+ noon.setHours(12,0,0,0)
+ const a={...analysis,id:'evening',createdAt:evening.toISOString()}
+ remember('evening',a,{previewCare:validatedTurn(sample)},evening.getTime())
+ const row=homeRow({plant,analysis:project('evening',a,evening.getTime()),milestones:[],followUps:[],resolutions:[]},noon)
+ assert.equal(detailAction(row),'review')
+ assert.equal(row.nextDate,toDateKey(addDays(noon,3)))
+})

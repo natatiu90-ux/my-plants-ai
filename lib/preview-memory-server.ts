@@ -58,10 +58,10 @@ async function vault(db:DB,owner:string){
     }
     return record
   }
-  async function list(){
+  async function list(plant?:string){
     const names:string[]=[]
     for(let offset=0;;offset+=100){
-      const r=await store.list(folder,{offset,limit:100,sortBy:{column:"name",order:"desc"}})
+      const r=await store.list(folder,{offset,limit:100,...(plant?{search:derive(owner,plant).toString("hex")}:{ }),sortBy:{column:"name",order:"desc"}})
       if(r.error||!r.data)throw Error("memory listing")
       names.push(...r.data.map(x=>x.name).filter(n=>/^[a-f0-9]{64}\.\d{13}\.[a-f0-9]{64}\.[01]$/.test(n)))
       if(r.data.length<100)break
@@ -87,7 +87,7 @@ export async function saveSnapshot(db:DB,owner:string,source:{plant_id:string;id
   const at=Date.parse(source.created_at),now=Date.now()
   if(!authentic(owner,turn)||!Number.isFinite(at)||at>now+60000||now-at>=46*day)throw Error("invalid record")
   const store=await vault(db,owner)
-  const prior=(await store.list()).find(r=>r.plant===source.plant_id)?.memory
+  const prior=(await store.list(source.plant_id)).find(r=>r.plant===source.plant_id)?.memory
   if(prior&&prior.at>at)throw Error("stale")
   if(prior?.analysis===source.id){
     if(prior.turn.proof!==turn.proof)throw Error("different turn")

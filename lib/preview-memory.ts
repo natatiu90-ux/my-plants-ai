@@ -72,7 +72,7 @@ export function answerV4(owner:string,a:Source|undefined,payload:string,now=Date
 function selected(m:Memory){return m.turn.items.find(x=>x.code===m.choice)?.result??m.turn.base}
 export function visualPlan(a:Source|undefined,now:Date){
   const m=memory(a)
-  if(!m||m.at>now.getTime()+60000||now.getTime()-m.at>=46*day)return
+  if(!m||toDateKey(new Date(m.at))>toDateKey(now)||now.getTime()-m.at>=46*day)return
   const d=selected(m),start=new Date(m.answeredAt??m.at)
   const today=toDateKey(now),date=toDateKey(start)
   const due=d.days>0?toDateKey(addDays(start,d.days)):undefined
@@ -107,5 +107,5 @@ export function conversationV4(a:Source,locale:string):ConversationalCareState|u
   return {enabled:Boolean(question||m.choice||urgent),reason:question?"clarification_needed":"known_problem",question,
     goodNews:d.status==="healthy"?d.summary:null,concern:d.status==="healthy"?null:d.summary,
     caution:[hint,d.watch,d.days?"Сравни с фото от "+new Date(m.at).toLocaleDateString("ru-RU")+" к "+addDays(new Date(m.answeredAt??m.at),d.days).toLocaleDateString("ru-RU")+".":""].filter(Boolean).join(" ")||null,
-    todayActions:d.now?[d.now]:[],guidedAction:null}
+    todayActions:d.now&&toDateKey(new Date(m.answeredAt??m.at))===toDateKey(new Date())?[d.now]:[],guidedAction:null}
 }
