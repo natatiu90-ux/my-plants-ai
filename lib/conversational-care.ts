@@ -1,3 +1,5 @@
+import { conversationV4 } from "./preview-memory";
+import { evidenceRank, nonWaterAdvice, positiveClauses, rankedEvidence } from "./recommendation-evidence";
 import { translated } from "./analysis-locale";
 import { toDateKey } from "./date-format";
 import { visualConcerns } from "./plant-visual-evidence";
@@ -167,8 +169,8 @@ function selectQuestion(analysis: PlantAnalysisRecord, resolutions: PlantHypothe
     .sort((a, b) => questionPriority(b.hypothesis) - questionPriority(a.hypothesis))[0] ?? null;
 }
 
-function lifeSignal(observations: string[], concernsText: string, locale: Locale) {
-  const text = [...observations, concernsText].join(" ");
+function lifeSignal(observations: string[], locale: Locale) {
+  const text = observations.map(positiveClauses).join(" ");
   if (!includesAny(text, ["new growth", "new leaf", "fresh growth", "green growth", "живой", "новый рост", "новые листья", "зелёный рост"])) {
     return null;
   }
@@ -177,20 +179,13 @@ function lifeSignal(observations: string[], concernsText: string, locale: Locale
 }
 
 function visibleConcern(observations: string[], rawConcerns: string[]) {
-  const text = visualConcerns(unique([...observations, ...rawConcerns])).find((item) =>
-    includesAny(item, ["dry", "fallen", "damaged", "yellow", "brown", "wilt", "сух", "опал", "повреж", "желт", "корич", "вян"])
-  );
-  if (text) return text;
-  return visualConcerns(rawConcerns)[0] ?? null;
+  return rankedEvidence(visualConcerns(unique([...observations, ...rawConcerns]))).find(item => evidenceRank(item) === 3) ?? null;
 }
 
 function safeCaution(raw: PlantAnalysisRecord["rawResult"], locale: Locale) {
   const actions = raw?.careRightNow?.map((item) => localized(item.action, locale)).filter(Boolean) ?? [];
   const joined = actions.join(" ");
-  const avoidWater = includesAny(joined, ["do not water", "don't water", "не поливай", "не спеши с полив"]);
   const avoidRepot = includesAny(joined, ["do not repot", "don't repot", "не пересаж"]);
-  if (avoidWater && avoidRepot) return locale === "ru" ? "Пока не поливай и не пересаживай. Сначала уточним одну вещь." : "Do not water or repot yet. Let’s check one thing first.";
-  if (avoidWater) return locale === "ru" ? "Не спеши поливать. Сначала уточним одну вещь." : "Do not rush to water. Let’s check one thing first.";
   if (avoidRepot) return locale === "ru" ? "Пока не пересаживай — растению лучше не добавлять стресс." : "Do not repot yet — it is better not to add stress.";
   return null;
 }
@@ -204,21 +199,16 @@ function todayActions(analysis: PlantAnalysisRecord, question: ConversationalCar
       : question?.hypothesis === "direct_sun"
         ? [locale === "ru" ? "Проверь, попадало ли на растение прямое солнце." : "Check whether direct sun reached the plant."]
         : [];
-  const safeActions = unique([...actions, ...fallback]).filter((action) => {
-    const text = action.toLocaleLowerCase();
-    const saysWater = includesAny(text, ["water now", "полей", "полить"]);
-    const saysDoNotWater = includesAny(text, ["do not water", "don't water", "не поливай"]);
-    return !(saysWater && saysDoNotWater);
-  });
+  const safeActions = unique([...actions.filter(nonWaterAdvice), ...fallback]);
   return safeActions.slice(0, 3);
 }
 
 function guidedAction(analysis: PlantAnalysisRecord, milestones: PlantMilestone[]) {
   const raw = analysis.rawResult;
   const text = [
-    ...(raw?.careRightNow?.map((item) => `${item.type ?? ""} ${item.priority ?? ""} ${item.action?.en ?? ""} ${item.action?.ru ?? ""} ${item.reason?.en ?? ""} ${item.reason?.ru ?? ""}`) ?? []),
-    ...(analysis.recommendations.map((item) => `${item.type ?? ""} ${item.en ?? ""} ${item.ru ?? ""}`) ?? [])
-  ].join(" ");
+    ...(raw?.careRightNow?.flatMap(item => [item.action?.en, item.action?.ru]) ?? []),
+    ...analysis.recommendations.flatMap(item => [item.en, item.ru])
+  ].map(item => positiveClauses(item ?? "")).join(" ");
   const recentlyRepotted = milestones.some((milestone) => milestone.type === "repotted" && milestone.eventDate);
   if (includesAny(text, ["prune", "cut dry", "обрез", "срезать сух"])) return { type: "pruning" as const };
   if (!recentlyRepotted && includesAny(text, ["repot", "пересад"])) return { type: "repotting" as const };
@@ -238,11 +228,13 @@ export function deriveConversationalCareState(input: {
   }
 
   const raw = analysis.rawResult;
+  const v4 = !raw?.comparisonNotice && conversationV4(analysis, locale);
+  if (v4) return v4;
   const rawSeverity = severity(raw);
   const visualConcern = hasMeaningfulConcern(raw);
   const status = raw?.plantStatus;
   const urgency = raw?.urgency;
-  const question = selectQuestion(analysis, input.hypothesisResolutions, locale, input.plant.lastWateredAt === toDateKey(new Date()));
+  const question = selectQuestion(analysis, input.hypothesisResolutions, locale, [input.plant.lastWateredAt, input.plant.lastSoilCheckedAt].some(date => date?.slice(0,10) === toDateKey(new Date())));
   const unknownWithConcern = speciesIsUnknown(analysis) && visualConcern;
   const enabled =
     status === "needs_attention" ||
@@ -259,11 +251,11 @@ export function deriveConversationalCareState(input: {
   }
 
   const observations = raw?.visibleObservations?.map((item) => localized(item, locale)).filter(Boolean) ?? [];
-  const rawConcerns = concerns(raw);
+  const rawConcerns = raw?.comparisonNotice ? [] : concerns(raw);
   return {
     enabled: true,
     reason: unknownWithConcern ? "unknown_with_concern" : question ? "clarification_needed" : "known_problem",
-    goodNews: lifeSignal(observations, rawConcerns.join(" "), locale),
+    goodNews: lifeSignal(observations, locale),
     concern: visibleConcern(observations, rawConcerns),
     caution: safeCaution(raw, locale),
     question,

@@ -1,10 +1,12 @@
 "use client";
 import { soilQuestionSettled } from "@/lib/current-soil";
+import { evidenceRank, nonWaterAdvice, positiveClauses, rankedEvidence } from "@/lib/recommendation-evidence";
 
 import { translated } from "@/lib/analysis-locale";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { formatRelativeDate } from "@/lib/date-format";
+import { conversationV4 } from "@/lib/preview-memory";
 import { deriveConversationalCareState } from "@/lib/conversational-care";
 import { speciesLearningStateFromAnalysis } from "@/lib/species-learning";
 import { soilCheckResultFromClarificationAnswer } from "@/lib/soil-check-completion";
@@ -17,7 +19,7 @@ import { AnswerChips } from "./AnswerChips";
 import type { RecommendationRefreshState } from "@/lib/recommendation-refresh-state";
 
 type HypothesisView = {
-  id: PlantHypothesis | "recent_repotting_context";
+  id: PlantHypothesis;
   confidence: number;
   text: string;
   status: "active" | "confirmed" | "ruled_out";
@@ -61,35 +63,6 @@ function includesAny(text: string, words: string[]) {
   return words.some((word) => value.includes(word));
 }
 
-function isPortulacariaAfra(plant: Plant) {
-  const value = `${plant.scientificName ?? ""} ${plant.speciesName ?? ""}`.toLocaleLowerCase();
-  return value.includes("portulacaria afra") || value.includes("портулакар") || value.includes("слонов");
-}
-
-function observationHasConditionValue(text: string) {
-  return includesAny(text, [
-    "dry",
-    "brown",
-    "yellow",
-    "edge",
-    "patch",
-    "scorch",
-    "bleach",
-    "firm",
-    "healthy",
-    "new leaf",
-    "сух",
-    "корич",
-    "желт",
-    "кра",
-    "пятн",
-    "ожог",
-    "упруг",
-    "здоров",
-    "нов"
-  ]);
-}
-
 function resolutionFor(resolutions: PlantHypothesisResolution[], hypothesis: PlantHypothesis) {
   return resolutions.find((resolution) => resolution.hypothesis === hypothesis);
 }
@@ -106,25 +79,6 @@ function unique(items: string[]) {
 
 function firstNonEmpty(items: string[]) {
   return items.find((item) => item.trim()) ?? "";
-}
-
-function cleanObservationText(item: string, t: (key: TranslationKey) => string) {
-  return item
-    .replace(`${t("plantAnalysis.observationNormalPrefix")} `, "")
-    .replace(`${t("plantAnalysis.observationNeutralPrefix")} `, "")
-    .replace(`${t("plantAnalysis.observationPossibleConcernPrefix")} `, "")
-    .replace(/\.$/, "")
-    .trim();
-}
-
-function classifyObservation(item: string, t: (key: TranslationKey) => string) {
-  if (includesAny(item, ["healthy", "firm", "new leaf", "здоров", "упруг", "нов"])) {
-    return cleanObservationText(item, t);
-  }
-  if (includesAny(item, ["dry", "brown", "yellow", "edge", "patch", "scorch", "bleach", "сух", "корич", "желт", "кра", "пятн", "ожог"])) {
-    return cleanObservationText(item, t);
-  }
-  return cleanObservationText(item, t);
 }
 
 function conclusionForSoilResult(result: string | undefined, t: (key: TranslationKey) => string) {
@@ -348,7 +302,7 @@ export function PlantAnalysisSection({
   );
   const userProvidedSpecies = userProvidedSpeciesFromPlant(plant, analysis);
   const completedFact = completedFactLabel({
-    resolution: latestResolution(hypothesisResolutions),
+    resolution: latestResolution(hypothesisResolutions.filter(r => r.hypothesis !== "soil_condition")),
     translate: t,
     conclusionFor: (resolution) => conclusionForResolution(resolution, t)
   });
@@ -358,10 +312,8 @@ export function PlantAnalysisSection({
     if (!analysis) return null;
 
     const observations = analysis.rawResult?.visibleObservations?.map((item) => localized(item, locale)).filter(Boolean) ?? [];
-    const uncertainties = analysis.rawResult?.uncertainties?.map((item) => localized(item, locale)).filter(Boolean) ?? [];
-    const recommendationTexts = analysis.recommendations.map((item) => translated(item,locale)).filter(Boolean);
-    const combinedTextWithoutUncertainty = [localized(analysis.summary, locale), ...observations, ...recommendationTexts].join(" ");
-    const combinedText = [combinedTextWithoutUncertainty, ...uncertainties].join(" ");
+    const combinedText = observations.map(positiveClauses).join(" ");
+    const notice = localized(analysis.rawResult?.comparisonNotice as { ru?: string; en?: string } | undefined, locale);
     const recentRepot = milestones
       .filter((milestone) => milestone.type === "repotted" && milestone.eventDate)
       .sort((a, b) => (b.eventDate ?? "").localeCompare(a.eventDate ?? ""))[0];
@@ -373,36 +325,17 @@ export function PlantAnalysisSection({
     const pestsConfirmed = pestsResolution?.status === "confirmed";
     const sunResolution = resolutionFor(hypothesisResolutions, "direct_sun");
     const oldSoilResolution = resolutionFor(hypothesisResolutions, "repotting");
-    const wateringResolution = resolutionFor(hypothesisResolutions, "soil_condition");
+    const wateringResolution = daysSince(plant.lastSoilCheckedAt) === 0 ? resolutionFor(hypothesisResolutions, "soil_condition") : undefined;
     const drainageResolution = resolutionFor(hypothesisResolutions, "drainage");
     const rootResolution = resolutionFor(hypothesisResolutions, "root_condition");
     const rootsReportedNormal = rootResolution?.status === "ruled_out";
     const rootsConcernConfirmed = rootResolution?.status === "confirmed";
-    const portulacaria = isPortulacariaAfra(plant);
-    const normalLeafMorphology = includesAny(combinedText, ["small rounded", "rounded leaves", "paired", "мелк", "округл", "парами"]);
-    const normalPortulacariaLeaves = portulacaria && normalLeafMorphology;
-    const visibleSunDamage = includesAny(combinedText, [
-      "scorch",
-      "bleach",
-      "dry patch",
-      "dry edge",
-      "brown edge",
-      "damaged edge",
-      "ожог",
-      "выгор",
-      "сухие участ",
-      "сухие края",
-      "коричневые края",
-      "поврежден"
-    ]);
-    const sunMentioned =
-      includesAny(combinedText, ["sun", "direct light", "bright window", "сол", "прям"]) &&
-      (visibleSunDamage || sunResolution?.status === "confirmed");
-    const wateringMentioned = includesAny(combinedText, ["water", "soil", "dry", "полив", "почв", "сух"]);
+    const sunMentioned = includesAny(combinedText, ["sunburn", "sun scorch", "солнечный ожог"]);
+    const wateringMentioned = includesAny(combinedText, ["soil moisture", "wet soil", "dry soil", "влажность почвы", "грунт"] );
     const pestMentioned = includesAny(combinedText, ["pest", "mite", "insect", "вредител", "клещ", "насеком"]);
-    const oldSoilMentioned = includesAny(combinedText, ["compacted", "old soil", "salt buildup", "пересад", "стар", "уплотнен", "сол"]);
+    const oldSoilMentioned = includesAny(combinedText, ["compacted", "old soil", "salt buildup", "старый грунт", "уплотнен", "налёт солей"]);
     const drainageMentioned = includesAny(combinedText, ["drainage", "drain", "дренаж", "отверст"]);
-    const rootMentioned = includesAny(combinedTextWithoutUncertainty, ["root", "roots", "корн"]);
+    const rootMentioned = includesAny(combinedText, ["root", "roots", "корн"]);
     const soilCheckedToday = [plant.lastSoilCheckedAt, plant.lastWateredAt].some(date => date && daysSince(date) === 0);
     const settledSoil = soilQuestionSettled(plant, careActionState?.status);
     const structuredHypotheses = structuredHypothesesFrom(analysis.rawResult);
@@ -422,14 +355,8 @@ export function PlantAnalysisSection({
         status: statusFromResolution(sunResolution) !== "active" ? statusFromResolution(sunResolution) : structuredStatus(structuredSun, "active")
       },
       {
-        id: "recent_repotting_context",
-        confidence: wasRepottedRecently ? 0.68 : 0.18,
-        text: t("plantAnalysis.causeRepotAdaptation"),
-        status: wasRepottedRecently ? "confirmed" : "active"
-      },
-      {
         id: "soil_condition",
-        confidence: settledSoil ? 0 : structuredConfidence(structuredSoil, plant.nextAction === "water" || plant.nextAction === "check_soil" ? 0.7 : wateringMentioned ? 0.58 : 0.25),
+        confidence: settledSoil || soilCheckedToday ? 0 : structuredConfidence(structuredSoil, 0),
         text: t("plantAnalysis.causeWatering"),
         status: statusFromResolution(wateringResolution) !== "active" ? statusFromResolution(wateringResolution) : structuredStatus(structuredSoil, "active")
       },
@@ -464,25 +391,11 @@ export function PlantAnalysisSection({
       .sort((a, b) => b.confidence - a.confidence)
       .slice(0, 1);
     const lowConfidenceHypotheses = hypotheses.filter((hypothesis) => hypothesis.status === "active" && hypothesis.confidence >= 0.35 && hypothesis.confidence < 0.55);
-    const allMeaningfulObservations = unique([
-      normalPortulacariaLeaves ? t("plantAnalysis.observationPortulacariaNormal") : "",
-      visibleSunDamage ? t("plantAnalysis.observationOldDryDamage") : "",
-      ...observations
-        .filter((item) => observationHasConditionValue(item) && !(normalPortulacariaLeaves && includesAny(item, ["small rounded", "rounded leaves", "paired", "мелк", "округл", "парами"])))
-        .map((item) => classifyObservation(item, t))
-    ]).map((item) => cleanObservationText(item, t));
-    const keyTakeaway =
-      healthStatus === "healthy" && activeHypotheses.length > 0
-        ? t("plantAnalysis.statusStableWatch")
-        : (healthStatus === "healthy" || (!healthStatus && analysis.condition === "healthy")) && activeHypotheses.length === 0
-        ? t("plantAnalysis.statusLooksOkay")
-        : wasRepottedRecently
-          ? t("plantAnalysis.statusRecovering")
-          : activeHypotheses.length === 0
-            ? t("plantAnalysis.statusOldDamage")
-            : plant.nextAction
-              ? t("plantAnalysis.statusWatch")
-              : t("plantAnalysis.statusStableWatch");
+    const allMeaningfulObservations = rankedEvidence(observations);
+    const first = allMeaningfulObservations[0] ?? "";
+    const keyTakeaway = notice || (first && evidenceRank(first) >= 2 ? first :
+      healthStatus === "healthy" && !activeHypotheses.length ? t("plantAnalysis.statusLooksOkay") :
+      first || t("plantAnalysis.statusWatch"));
     const needsSoilQuestion = !settledSoil && !wateringResolution && !soilCheckedToday && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredSoil, 0.45) : plant.nextAction === "check_soil" || plant.nextAction === "water" || wateringMentioned);
     const needsDrainageQuestion = !drainageResolution && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredDrainage, 0.45) : drainageMentioned && (wateringMentioned || plant.nextAction === "check_soil" || plant.nextAction === "water"));
     const followUp: FollowUpView | null = !pestsResolution && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredPests, 0.55) : pestMentioned)
@@ -526,24 +439,24 @@ export function PlantAnalysisSection({
                   ] }
                 : null;
     const density = recommendationDensity(analysis, activeHypotheses, Boolean(followUp));
-    const meaningfulObservations = density === "healthy" ? [] : allMeaningfulObservations.slice(0, density === "minor" ? 1 : 3);
-    const repeatRepottingRelevant =
-      wasRepottedRecently &&
-      (activeHypotheses.some((hypothesis) => hypothesis.id === "recent_repotting_context" || hypothesis.id === "repotting" || hypothesis.id === "root_condition") ||
-        includesAny(combinedText, ["repot", "transplant", "пересад", "адапт"]));
+    const meaningfulObservations = allMeaningfulObservations.filter(item => item !== keyTakeaway).slice(0, 2);
+    const repeatRepottingRelevant = wasRepottedRecently && rootsConcernConfirmed;
     const whatNotToDo = unique([repeatRepottingRelevant ? t("plantAnalysis.actionDoNotRepot") : ""]);
+    const specificAdvice = (analysis.rawResult?.careRightNow ?? [])
+      .filter(item => item.type !== "watering" && item.type !== "repotting")
+      .map(item => localized(item.action, locale)).filter(item => item && nonWaterAdvice(item));
     const canonicalActions = unique([
       activeHypotheses.some((hypothesis) => hypothesis.id === "direct_sun") && sunResolution?.status !== "ruled_out" ? t("plantAnalysis.actionBrightIndirect") : "",
       !settledSoil && !soilCheckedToday && !wateringResolution && (activeHypotheses.some((hypothesis) => hypothesis.id === "soil_condition") || plant.nextAction === "check_soil") ? t("plantAnalysis.actionCheckSoil") : "",
       activeHypotheses.some((hypothesis) => hypothesis.id === "pests") ? t("plantAnalysis.actionPests") : "",
       activeHypotheses.some((hypothesis) => hypothesis.id === "root_condition") ? t("plantAnalysis.actionRoots") : "",
-      activeHypotheses.length || wasRepottedRecently ? t("plantAnalysis.actionWatchNewGrowth") : ""
+      ...specificAdvice.slice(0, 1)
     ]);
     const actions = validateCurrentActions(canonicalActions, {
       sunStressActive: activeHypotheses.some((hypothesis) => hypothesis.id === "direct_sun"),
       sunRuledOut: sunResolution?.status === "ruled_out"
     }).slice(0, density === "serious" ? 4 : 3);
-    const scheduledCare = careActionState && (careActionState.isActionable || careActionState.status === "upcoming" || careActionState.status === "completed");
+    const scheduledCare = careActionState && careActionState.status !== "none";
     const activeActions = scheduledCare && canonicalActionText
       ? unique([canonicalActionText, ...actions.filter((action) => action !== t("plantAnalysis.actionCheckSoil"))])
       : actions.length ? actions : [t("plantAnalysis.actionNothingNow")];
@@ -551,10 +464,8 @@ export function PlantAnalysisSection({
       conclusionForResolution(pestsResolution, t),
       conclusionForResolution(rootResolution, t),
       wasRepottedRecently && repotDate ? t("plantAnalysis.conclusionRepottedDate").replace("{date}", formatRelativeDate(repotDate, locale, "")) : "",
-      conclusionForSoilResult(plant.lastSoilResult, t),
       conclusionForResolution(sunResolution, t),
       conclusionForResolution(oldSoilResolution, t),
-      conclusionForResolution(wateringResolution, t),
       conclusionForResolution(drainageResolution, t)
     ]);
     const likelyExplanation =
@@ -566,8 +477,14 @@ export function PlantAnalysisSection({
             sunResolution?.status === "ruled_out" ? t("plantAnalysis.meaningSunRuledOut") : ""
           ])
         : "";
+    const v4Summary = conversationalState.goodNews || conversationalState.concern;
+    if (!notice && !conversationalState.enabled && v4Summary) {
+      return { meaningfulObservations, keyTakeaway:v4Summary, likelyExplanation:"", lowConfidenceHypotheses:[],
+        activeActions:unique([scheduledCare ? canonicalActionText || "" : "", ...conversationalState.todayActions,
+          conversationalState.caution || "", !scheduledCare && !conversationalState.todayActions.length && !conversationalState.caution ? t("plantAnalysis.actionNothingNow") : ""].filter(Boolean)), whatNotToDo, answerConclusions, followUp:null, density };
+    }
     return { meaningfulObservations, keyTakeaway, likelyExplanation, lowConfidenceHypotheses, activeActions, whatNotToDo, answerConclusions, followUp, density };
-  }, [healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
+  }, [conversationalState, healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
 
   if (!analysis || !view) {
     return null;
@@ -593,7 +510,10 @@ export function PlantAnalysisSection({
   };
 
   if (conversationalState.enabled) {
-    const todayActions =
+    const visualPlan = analysis.rawResult?.comparisonNotice ? undefined : conversationV4(analysis, locale);
+    const todayActions = visualPlan ? unique([
+      ...visualPlan.todayActions, ...(careActionState?.isActionable && canonicalActionText ? [canonicalActionText] : [])
+    ]) :
       careActionState?.isActionable && canonicalActionText
         ? [canonicalActionText]
         : conversationalState.todayActions.filter((action) => {
@@ -602,7 +522,7 @@ export function PlantAnalysisSection({
             }
             return true;
           });
-    const primaryConversationText = canonicalActionText || todayActions[0] || t("careAction.noAction");
+    const primaryConversationText = (visualPlan ? todayActions[0] : canonicalActionText) || todayActions[0] || t("careAction.noAction");
     const planActions = conversationalState.question ? [] : completedFact ? todayActions.filter((action) => action !== completedFact.conclusion) : todayActions.filter((action) => action !== primaryConversationText);
 
     return (

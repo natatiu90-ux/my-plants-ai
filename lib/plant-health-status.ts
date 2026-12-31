@@ -1,3 +1,4 @@
+import { escalation, visualPlan } from "./preview-memory";
 import { visualPolicy } from "./recommendation-refresh";
 import { isDueCareActionState } from "./plant-action-eligibility";
 import { classifyPlantCheckinResult, followUpIsDue } from "./plant-follow-ups";
@@ -305,6 +306,22 @@ function baseHealthStatus(input: {
 
 export function derivePlantHealthStatus(input: Parameters<typeof baseHealthStatus>[0]): DerivedPlantHealthStatus {
   const result = baseHealthStatus(input);
+  const now=input.now??new Date();
+  const plan=input.analysis?.plantId===input.plant.id ? visualPlan(input.analysis,now):undefined;
+  const careDue=input.careActionState?.isActionable && input.careActionState.status==="due";
+  const protectedStatus=careDue||result.status==="action_needed"||result.reason==="unclear_photo_no_new_health_evidence"||
+    (input.followUps??[]).some(f=>followUpIsDue(f,now));
+  if(plan&&!protectedStatus){
+    if(plan.overdue)return healthMeta("needs_attention","visual_followup_due");
+    if(plan.answered&&!plan.review&&["watch","healthy","adapting"].includes(plan.status)){
+      const recovering=hasActiveRecoveryFollowUp(input.followUps??[])||hasRecentRecoveryMilestone(input.milestones??[],now);
+      return healthMeta(recovering?"adapting":plan.status as PlantHealthStatus,"visual_answer");
+    }
+  }
+  const risk = plan && escalation(input.analysis, input.now ?? new Date());
+  if (risk && result.status !== "action_needed" && result.reason !== "unclear_photo_no_new_health_evidence") {
+    return healthMeta(risk, "preview_visual_check");
+  }
   if (result.status === "healthy" && result.reason !== "unclear_photo_no_new_health_evidence" &&
       visualPolicy(input.analysis, input.now, false) !== "history" && visualPolicy(input.analysis, input.now, false) !== "stale" &&
       input.analysis?.rawResult?.hypotheses?.some(h => h.status === "supported" && (h.confidence ?? 0) >= 0.55 &&

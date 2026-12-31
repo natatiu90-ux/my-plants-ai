@@ -1,3 +1,4 @@
+import {visualPlan} from './preview-memory'
 import { deriveCareActionState } from "./plant-action-eligibility";
 import { derivePlantHealthStatus } from "./plant-health-status";
 import { activeFollowUpsForPlant, followUpIsDue } from "./plant-follow-ups";
@@ -15,7 +16,12 @@ type Context = {
 
 export function homeRow({plant, analysis, milestones, followUps, resolutions}: Context, now: Date) {
   const active = activeFollowUpsForPlant(followUps, plant.id, now);
-  const photo = active.find(f => f.taskType === "add_photo");
+  const existing = active.find(f => f.taskType === "add_photo");
+  const plan = analysis?.plantId===plant.id ? visualPlan(analysis,now) : undefined;
+  const photo:PlantFollowUp|undefined = plan?.due && (!existing || plan.due < existing.dueAt.slice(0,10))
+    ? {id:"derived-photo:v4:"+analysis!.id,plantId:plant.id,reason:"stable",taskType:"add_photo",
+       dueAt:plan.due,status:"scheduled",completedPhotoIds:[],createdAt:analysis!.createdAt}
+    : existing;
   const care = deriveCareActionState(plant, resolutions, now, {photoFollowUps: active});
   // A routine reminder alone is not evidence that a plant is unwell.
   const health = derivePlantHealthStatus({plant, analysis, milestones, followUps, now,
@@ -25,6 +31,10 @@ export function homeRow({plant, analysis, milestones, followUps, resolutions}: C
     tasks.push(care.actionType);
   }
   if (health.status === "action_needed" && !tasks.includes("water")) tasks.unshift("review");
+  if (plan?.review && !tasks.includes("review")) {
+    if (tasks.includes("water") || tasks.includes("check_soil")) tasks.push("review");
+    else tasks.unshift("review");
+  }
   if (care.actionType === "take_photo" || (photo && followUpIsDue(photo, now))) tasks.push("add_photo");
   const soilDate = care.status === "upcoming" ? care.dueAt?.slice(0,10) : undefined;
   const photoDate = photo?.dueAt.slice(0,10);
