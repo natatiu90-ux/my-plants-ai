@@ -1,27 +1,28 @@
-import {forward,funnel} from "./product"
+import {forward,funnel,environment,analyticsEnabled} from "./product"
 import {waitUntil} from "@vercel/functions"
 import {createCipheriv,createDecipheriv,createHmac,randomBytes,randomUUID} from "node:crypto"
 import {createSupabaseAdminClient} from "@/lib/supabase/server"
 import {validateEvent} from "./contract"
 import type {analysisUsage} from "../ai-request-policy"
 
-export const enabled=()=>process.env.VERCEL_ENV==="preview"&&process.env.VERCEL_GIT_COMMIT_REF==="preview/analytics-p0"
+export const enabled=analyticsEnabled
 type Consent={actorId:string;since:string;product?:boolean;destination?:string}
 type Usage=ReturnType<typeof analysisUsage>
 export type Attempt={owner?:string;mode?:string;hit?:boolean;pending?:boolean;providerStarted?:boolean;call?:{id:string;model:string;usage:Usage}}
 type Event=NonNullable<ReturnType<typeof validateEvent>>
 type Receipt={format:2;finished:Event;usage?:Event;usageKey?:string;unconfirmed:boolean}
 type Recorded=Event&{unconfirmed?:boolean;legacy?:boolean}
-const bucket="my-plants-preview-ai-v1"
+
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
 export async function ledger(owner:string){
   if(!enabled()||!owner)throw Error("Disabled")
+  const bucket=environment()==="production"?"my-plants-production-ai-v1":"my-plants-preview-ai-v1"
   const db=createSupabaseAdminClient()
   const info=await db.storage.getBucket(bucket)
   if(info.error||info.data?.public!==false)throw Error("Private storage required")
   const store=db.storage.from(bucket)
-  const key=createHmac("sha256",process.env.SUPABASE_SERVICE_ROLE_KEY!).update("analytics-v1:"+owner).digest()
+  const key=createHmac("sha256",process.env.SUPABASE_SERVICE_ROLE_KEY!).update((environment()==="production"?"production-analytics-v1:":"analytics-v1:")+owner).digest()
   const digest=(s:string)=>createHmac("sha256",key).update(s).digest("hex")
   const dir="analytics-v1/"+digest("owner")
   async function list(folder:string){
@@ -65,7 +66,7 @@ export async function ledger(owner:string){
   }
   async function append(who:Consent,finished:Event,usage:Event|undefined,providerId:string|undefined,unconfirmed:boolean){
     for(const event of [finished,usage]){
-      if(event&&(who.actorId!==event.actorId||event.environment!=="preview"))throw Error("Scope mismatch")
+      if(event&&(who.actorId!==event.actorId||event.environment!==environment()))throw Error("Scope mismatch")
     }
     const path=folder(who)+"/"+digest(finished.name+":"+finished.eventId)
     // Match old single-event filenames without persisting the provider identifier.
@@ -146,7 +147,7 @@ export async function record(a:Attempt,status:number,start:number,flow?:string|n
   const flowId=flow&&uuid.test(flow)?flow:randomUUID()
   const build=(name:string,props:Record<string,unknown>)=>{
     const event=validateEvent({name,eventId:randomUUID(),at,platform:"web",flowId,props},
-      {origin:"server",environment:"preview",actorId:who.actorId,consent:true,qa:false})
+      {origin:"server",environment:environment(),actorId:who.actorId,consent:true,qa:false})
     if(!event)throw Error("Invalid event")
     return event
   }

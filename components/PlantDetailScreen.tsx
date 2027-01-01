@@ -288,6 +288,8 @@ function analysisWithRecommendationRevision(analysis: PlantAnalysisRecord | unde
       ...structured,
       visibleObservations: analysis.rawResult?.visibleObservations ?? structured.visibleObservations,
       photoComparison: analysis.rawResult?.photoComparison ?? structured.photoComparison,
+      detailAdvice: analysis.rawResult?.detailAdvice,
+      checkinResult: analysis.rawResult?.checkinResult,
       speciesIdentification: analysis.rawResult?.speciesIdentification ?? structured.speciesIdentification,
       recommendationRevision: {
         id: revision.id,
@@ -986,7 +988,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
           throw new Error(typeof payload?.error === "string" ? payload.error : "photo_assessment_failed");
         }
 
-        return payload;
+        return { ...payload, analysis: { ...payload.analysis, detailAdvice: payload.detailAdvice } };
       });
       const previousConfidence = analysis?.rawResult && typeof analysis.rawResult === "object" && "confidence" in analysis.rawResult ? Number(analysis.rawResult.confidence) : null;
       const message =

@@ -1,4 +1,5 @@
 "use client";
+import { adviceForCard } from "@/lib/detail-advice";
 import { soilQuestionSettled } from "@/lib/current-soil";
 import { evidenceRank, nonWaterAdvice, positiveClauses, rankedEvidence } from "@/lib/recommendation-evidence";
 
@@ -308,6 +309,7 @@ export function PlantAnalysisSection({
   });
   const canonicalActionText = careActionState ? t(careActionState.detailMessageKey, careActionState.detailMessageParams) : "";
 
+  const shared = useMemo(() => adviceForCard(analysis?.rawResult,locale), [analysis,locale]);
   const view = useMemo(() => {
     if (!analysis) return null;
 
@@ -393,7 +395,7 @@ export function PlantAnalysisSection({
     const lowConfidenceHypotheses = hypotheses.filter((hypothesis) => hypothesis.status === "active" && hypothesis.confidence >= 0.35 && hypothesis.confidence < 0.55);
     const allMeaningfulObservations = rankedEvidence(observations);
     const first = allMeaningfulObservations[0] ?? "";
-    const keyTakeaway = notice || (first && evidenceRank(first) >= 2 ? first :
+    const keyTakeaway = notice || shared?.keyTakeaway || (first && evidenceRank(first) >= 2 ? first :
       healthStatus === "healthy" && !activeHypotheses.length ? t("plantAnalysis.statusLooksOkay") :
       first || t("plantAnalysis.statusWatch"));
     const needsSoilQuestion = !settledSoil && !wateringResolution && !soilCheckedToday && (structuredQuestionsEnabled ? canAskStructuredQuestion(structuredSoil, 0.45) : plant.nextAction === "check_soil" || plant.nextAction === "water" || wateringMentioned);
@@ -441,7 +443,7 @@ export function PlantAnalysisSection({
     const density = recommendationDensity(analysis, activeHypotheses, Boolean(followUp));
     const meaningfulObservations = allMeaningfulObservations.filter(item => item !== keyTakeaway).slice(0, 2);
     const repeatRepottingRelevant = wasRepottedRecently && rootsConcernConfirmed;
-    const whatNotToDo = unique([repeatRepottingRelevant ? t("plantAnalysis.actionDoNotRepot") : ""]);
+    const whatNotToDo = unique([...(shared?.watch ?? []),repeatRepottingRelevant ? t("plantAnalysis.actionDoNotRepot") : ""]);
     const specificAdvice = (analysis.rawResult?.careRightNow ?? [])
       .filter(item => item.type !== "watering" && item.type !== "repotting")
       .map(item => localized(item.action, locale)).filter(item => item && nonWaterAdvice(item));
@@ -479,12 +481,12 @@ export function PlantAnalysisSection({
         : "";
     const v4Summary = conversationalState.goodNews || conversationalState.concern;
     if (!notice && !conversationalState.enabled && v4Summary) {
-      return { meaningfulObservations, keyTakeaway:v4Summary, likelyExplanation:"", lowConfidenceHypotheses:[],
+      return { meaningfulObservations, keyTakeaway:shared?.keyTakeaway || v4Summary, likelyExplanation:"", lowConfidenceHypotheses:[],
         activeActions:unique([scheduledCare ? canonicalActionText || "" : "", ...conversationalState.todayActions,
-          conversationalState.caution || "", !scheduledCare && !conversationalState.todayActions.length && !conversationalState.caution ? t("plantAnalysis.actionNothingNow") : ""].filter(Boolean)), whatNotToDo, answerConclusions, followUp:null, density };
+          shared ? "" : conversationalState.caution || "", !scheduledCare && !conversationalState.todayActions.length && !conversationalState.caution ? t("plantAnalysis.actionNothingNow") : ""].filter(Boolean)), whatNotToDo:shared ? unique([conversationalState.caution || "", ...whatNotToDo.filter(item=>!conversationalState.caution?.includes(item))].filter(Boolean)) : whatNotToDo, answerConclusions, followUp:null, density };
     }
     return { meaningfulObservations, keyTakeaway, likelyExplanation, lowConfidenceHypotheses, activeActions, whatNotToDo, answerConclusions, followUp, density };
-  }, [conversationalState, healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
+  }, [shared, conversationalState, healthStatus, analysis, canonicalActionText, careActionState, hypothesisResolutions, locale, milestones, plant, t]);
 
   if (!analysis || !view) {
     return null;
@@ -511,6 +513,8 @@ export function PlantAnalysisSection({
 
   if (conversationalState.enabled) {
     const visualPlan = analysis.rawResult?.comparisonNotice ? undefined : conversationV4(analysis, locale);
+    const concern = shared?.keyTakeaway || conversationalState.concern;
+    const caution = [conversationalState.caution, ...(visualPlan && conversationalState.caution ? [] : shared?.watch ?? [])].filter(Boolean).join(" ");
     const todayActions = visualPlan ? unique([
       ...visualPlan.todayActions, ...(careActionState?.isActionable && canonicalActionText ? [canonicalActionText] : [])
     ]) :
@@ -597,16 +601,16 @@ export function PlantAnalysisSection({
             </div>
           ) : null}
 
-          {conversationalState.concern ? (
+          {concern ? (
             <div className="min-w-0 rounded-[24px] bg-white/70 p-4">
               <p className="text-xs font-bold uppercase text-[#a09a90]">{t("plantAnalysis.conversationConcern")}</p>
-              <p className="mt-2 text-[15px] font-bold leading-6 text-[#4f4940] [overflow-wrap:anywhere]">{conversationalState.concern}</p>
+              <p className="mt-2 text-[15px] font-bold leading-6 text-[#4f4940] [overflow-wrap:anywhere]">{concern}</p>
             </div>
           ) : null}
 
-          {conversationalState.caution ? (
+          {caution ? (
             <div className="min-w-0 rounded-[24px] bg-[#fff8e8] p-4">
-              <p className="text-[15px] font-bold leading-6 text-[#8a6230] [overflow-wrap:anywhere]">{conversationalState.caution}</p>
+              <p className="text-[15px] font-bold leading-6 text-[#8a6230] [overflow-wrap:anywhere]">{caution}</p>
             </div>
           ) : null}
 

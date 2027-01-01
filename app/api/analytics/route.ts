@@ -1,4 +1,4 @@
-import {destination} from "@/lib/analytics/product"
+import {destination,environment} from "@/lib/analytics/product"
 import {createClient} from "@supabase/supabase-js"
 import {getUserFromRequest} from "@/lib/supabase/server"
 import {enabled,ledger} from "@/lib/analytics/preview"
@@ -64,7 +64,7 @@ async function handle(req:Request){
     if(!who)return reply({enabled:false,region})
     const [ai,care]=await Promise.all([store.report(who),activity(user.id,token,who.since)])
     if((await store.consent())?.actorId!==who.actorId)return reply({enabled:false,region})
-    return reply({enabled:true,product:!!who.product,region,exporting:!!who.destination&&who.destination===destination()?.id,environment:"preview",since:who.since,ai,care})
+    return reply({enabled:true,product:!!who.product,region,exporting:!!who.destination&&who.destination===destination()?.id,environment:environment(),since:who.since,ai,care})
   }catch{return reply({error:"unavailable"},503)}
 }
 export {handle as GET,handle as POST,handle as DELETE}

@@ -25,7 +25,7 @@ const storage={
  remove:async paths=>{for(const p of paths)objects.delete(p);return {}}
 }
 globalThis.admin={storage:{getBucket:async b=>{
- assert.equal(b,'my-plants-preview-ai-v1')
+ assert.equal(b,process.env.VERCEL_ENV==='production'?'my-plants-production-ai-v1':'my-plants-preview-ai-v1')
  return {data:{public:offline}}
 },from:()=>storage}}
 globalThis.client={from(t){
@@ -209,7 +209,7 @@ test('P2 client consent, no forged server outcomes, explicit PostHog opt-in and 
    await run('POST','owner',{consent:true,version:1})
  }
 })
-test('unknown cost, failed storage, opt-out and production exclusion',async()=>{
+test('unknown cost, failed storage, opt-out and environment isolation',async()=>{
  await record({owner:'owner',mode,call:{model:'unknown',id:'another',usage:analysisUsage('other',null)}},200,Date.now())
  assert.equal((await run())[1].ai.unknownCost,1)
  offline=true
@@ -219,8 +219,42 @@ test('unknown cost, failed storage, opt-out and production exclusion',async()=>{
  offline=false
  assert.deepEqual(await run('DELETE'),[200,{enabled:false}])
  assert.equal(objects.size,0)
- process.env.VERCEL_ENV='production'
+ process.env.VERCEL_GIT_COMMIT_REF='other'
  assert.equal((await run())[0],404)
  await record({owner:'owner',mode,call},200,Date.now())
  assert.equal(objects.size,0)
+})
+test('production requires separate consent, token, storage and event scope',async()=>{
+ process.env.VERCEL_ENV='preview'
+ process.env.VERCEL_GIT_COMMIT_REF='preview/analytics-p0'
+ process.env.POSTHOG_PREVIEW_REGION='eu'
+ process.env.POSTHOG_PREVIEW_PROJECT_TOKEN='phc_offline'
+ delete process.env.POSTHOG_PRODUCTION_REGION
+ delete process.env.POSTHOG_PRODUCTION_PROJECT_TOKEN
+ const opt=()=>run('POST','owner',{version:2,consent:true,posthog:true})
+ assert.equal((await opt())[0],200)
+ process.env.VERCEL_ENV='production'
+ process.env.VERCEL_GIT_COMMIT_REF='main'
+ assert.equal((await run())[1].enabled,false)
+ assert.equal((await opt())[0],409)
+ const old=globalThis.fetch,sent=[]
+ globalThis.fetch=async (_,init)=>{sent.push(JSON.parse(init.body));return new Response('ok')}
+ try{
+   process.env.POSTHOG_PRODUCTION_REGION='eu'
+   process.env.POSTHOG_PRODUCTION_PROJECT_TOKEN='phc_testprod'
+   await record({owner:'owner',mode,call},200,Date.now())
+   assert.equal(sent.length,0)
+   assert.equal((await opt())[0],200)
+   await record({owner:'owner',mode,call},200,Date.now())
+   assert.equal(sent.length,1)
+   assert.equal(sent[0].properties.environment,'production')
+   assert.equal(sent[0].api_key,'phc_testprod')
+   assert.equal(sent[0].event,'analysis_finished')
+   assert.equal((await run())[1].ai.requests,1)
+   await run('DELETE')
+   process.env.VERCEL_ENV='preview'
+   process.env.VERCEL_GIT_COMMIT_REF='preview/analytics-p0'
+   assert.equal((await run())[1].enabled,true)
+   await run('DELETE')
+ }finally{globalThis.fetch=old}
 })

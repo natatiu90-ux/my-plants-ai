@@ -1,18 +1,21 @@
 import {createHash} from "node:crypto"
 import type {validateEvent} from "./contract"
 type Event=NonNullable<ReturnType<typeof validateEvent>>
+export const environment=()=>process.env.VERCEL_ENV==="production"?"production":"preview"
+export const analyticsEnabled=()=>process.env.VERCEL_ENV==="production"||
+  (process.env.VERCEL_ENV==="preview"&&process.env.VERCEL_GIT_COMMIT_REF==="preview/analytics-p0")
 export function destination(){
-  const region=process.env.POSTHOG_PREVIEW_REGION
-  const key=process.env.POSTHOG_PREVIEW_PROJECT_TOKEN
-  if(process.env.VERCEL_ENV!=="preview"||process.env.VERCEL_GIT_COMMIT_REF!=="preview/analytics-p0"||
+  const region=environment()==="production"?process.env.POSTHOG_PRODUCTION_REGION:process.env.POSTHOG_PREVIEW_REGION
+  const key=environment()==="production"?process.env.POSTHOG_PRODUCTION_PROJECT_TOKEN:process.env.POSTHOG_PREVIEW_PROJECT_TOKEN
+  if(!analyticsEnabled()||
     (region!=="eu"&&region!=="us")||!key||!/^phc_[a-zA-Z0-9_-]+$/.test(key))return null
   return {region,key,id:createHash("sha256").update(region+":"+key).digest("hex")}
 }
 export async function forward(e:Event,permission?:string){
   const d=destination()
-  if(!d||d.id!==permission||e.environment!=="preview"||!e.actorId||e.name==="ai_usage")return
+  if(!d||d.id!==permission||e.environment!==environment()||!e.actorId||e.name==="ai_usage")return
   const body={api_key:d.key,distinct_id:e.actorId,uuid:e.eventId,event:e.name,timestamp:e.at,
-    properties:{...e.props,platform:e.platform,flow_id:e.flowId,environment:"preview",schema_version:1,
+    properties:{...e.props,platform:e.platform,flow_id:e.flowId,environment:e.environment,schema_version:1,
       $process_person_profile:false,$geoip_disable:true}}
   const r=await fetch("https://"+d.region+".i.posthog.com/i/v0/e/",{
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),

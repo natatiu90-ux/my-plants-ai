@@ -1,5 +1,6 @@
 import {createClient} from "@supabase/supabase-js"
 import {getUserFromRequest} from "@/lib/supabase/server"
+import {environment} from "@/lib/analytics/product"
 import {enabled,ledger} from "@/lib/analytics/preview"
 import {validateEvent} from "@/lib/analytics/contract"
 import {legacyTest} from "@/lib/analytics/cohort"
@@ -23,7 +24,7 @@ export async function POST(req:Request){
     const store=await ledger(user.id),who=await store.consent()
     if(!who?.product)return reply(403)
     const saved=body.name==="plant_saved"
-    const e=validateEvent(body,{actorId:who.actorId,environment:"preview",qa:false,consent:true,origin:saved?"server":"client"})
+    const e=validateEvent(body,{actorId:who.actorId,environment:environment(),qa:false,consent:true,origin:saved?"server":"client"})
     if(!e||e.platform!=="web"||Date.parse(e.at)<Date.parse(who.since)||Math.abs(Date.now()-Date.parse(e.at))>300000)return reply(400)
     if(saved){
       if(typeof savedId!=="string"||!(/^[a-f0-9-]{36}$/.test(savedId))||legacyTest(savedId))return reply(400)

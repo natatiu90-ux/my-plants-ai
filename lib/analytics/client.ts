@@ -1,16 +1,16 @@
 "use client"
 import {supabase} from "@/lib/supabase/client"
-const live=process.env.NEXT_PUBLIC_ANALYTICS_PREVIEW==="1"
-const key="my-plants:analytics:v2"
+const live=["production","preview"].includes(process.env.NEXT_PUBLIC_ANALYTICS_SCOPE??"")
+const key="my-plants:analytics:v2:"+process.env.NEXT_PUBLIC_ANALYTICS_SCOPE
 export function optIn(owner:string|null){
   try{
-    if(!owner||sessionStorage.getItem(key)!==owner)sessionStorage.removeItem(key+":last")
-    if(owner)sessionStorage.setItem(key,owner)
-    else sessionStorage.removeItem(key)
+    if(!owner||localStorage.getItem(key)!==owner)sessionStorage.removeItem(key+":last")
+    if(owner)localStorage.setItem(key,owner)
+    else localStorage.removeItem(key)
   }catch{}
 }
 function allowed(owner?:string|null){
-  try{return !!(live&&owner&&sessionStorage.getItem(key)===owner)}catch{return false}
+  try{return !!(live&&owner&&localStorage.getItem(key)===owner)}catch{return false}
 }
 export function flow(owner?:string|null){
   return allowed(owner)?crypto.randomUUID():null

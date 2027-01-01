@@ -1,3 +1,4 @@
+import {adviceFields} from "@/lib/detail-advice"
 import {observe,type Attempt} from "@/lib/analytics/preview"
 import {memoryEnabled,signTurn} from "@/lib/preview-memory-server";
 import {promptV4,validatedTurn} from "@/lib/preview-prompt";
@@ -1096,7 +1097,7 @@ async function analyze(request: Request, attempt: Attempt) {
   if (admission.kind === "cached") {
     attempt.hit=true
     console.info("plant_ai_cache_hit", { analysisMode });
-    return NextResponse.json({ ...admission.result, trace, cached: true });
+    return NextResponse.json({ ...admission.result, ...adviceFields(admission.result,locale,photoSources,files.length), trace, cached: true });
   }
   if (admission.kind === "pending") {
     attempt.pending=true
@@ -1422,7 +1423,7 @@ async function analyze(request: Request, attempt: Attempt) {
     const result = { ok: true, analysis: speciesAwareAnalysis, model: response.model ?? model, usage };
     await finishAnalysisRequest(user.id, requestKey, result, admission.slot).catch(() => console.warn("ai_request_guard_finish_failed"));
     requestSucceeded = true;
-    return NextResponse.json({ ...result, trace, ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {}) });
+    return NextResponse.json({ ...result, ...adviceFields(result,locale,photoSources,files.length), trace, ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {}) });
   } catch (error) {
     const originalError = sanitizeError(error);
     const status = typeof error === "object" && error && "status" in error ? (error as { status?: unknown }).status : undefined;
