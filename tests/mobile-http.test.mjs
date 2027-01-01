@@ -69,7 +69,7 @@ async function run(path,body,auth=true){
  const headers=auth?{authorization:'Bearer offline'}:{}
  const method=body?'POST':'GET'
  const req=new Request('https://example.test/api/v1/'+path,{method,headers,body:body instanceof FormData?body:JSON.stringify(body)})
- const res=await api[method](req,{params:{path:path.split('/')}})
+ const res=await api[method](req,{params:{path:path.split("?")[0].split("/")}})
  return [res.status,await res.json()]
 }
 const plant='plants/'+id
@@ -309,4 +309,29 @@ test('P2 cancellation of saved draft is denied even after a retry',async()=>{
  const photos=(await run('plants/'+created.card.id+'/photos'))[1].photos
  assert.equal(photos.length,2)
  for(const p of photos)assert.ok([...objects.keys()].some(path=>path.endsWith('/'+p.id+'.jpg')))
+})
+test('P2 history is private, read-only and paginated across Preview reloads',async()=>{
+ const path=plant+'/history'
+ const before=[...objects.entries()]
+ assert.equal((await run(path,undefined,false))[0],401)
+ assert.equal((await run('plants/'+randomUUID()+'/history'))[0],404)
+ assert.equal((await run(path,{}))[0],404)
+ for(const q of ['limit=0','limit=51','limit=1&limit=1','cursor=bad'])assert.equal((await run(path+'?'+q))[0],400)
+ const [status,page]=await run(path+'?limit=2')
+ assert.equal(status,200)
+ assert.equal(page.items.length,2)
+ assert.equal(page.incomplete,false)
+ assert.ok(page.items.some(e=>e.type==='photo_check'&&e.photoId))
+ const [,rest]=await run(path+'?cursor='+page.nextCursor)
+ assert.equal(rest.nextCursor,null)
+ assert.equal(new Set([...page.items,...rest.items].map(e=>e.id)).size,page.total)
+ assert.deepEqual([...objects.entries()],before)
+})
+test('P2 more than twenty commands survive encrypted snapshot reload',async()=>{
+ const {journal}=await import('../lib/mobile/journal.ts')
+ const j=await journal(db,owner)
+ const base={plant:{id:randomUUID()},revision:0,analyses:[],events:[],milestones:[],photos:[],receipts:{}}
+ const events=Array.from({length:35},()=>({type:'watered',date:'2026-03-01'}))
+ await j.commit({...base,revision:35,events})
+ assert.equal((await j.load(base)).events.length,35)
 })

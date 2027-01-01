@@ -14,9 +14,10 @@ import {selectPlantDetailAnalysisContext} from "../plant-analysis-context"
 export type State={
   advice?:{ru:string;en:string}; zone?:string; plant:Plant; room?:Room; home?:HomeContext; baselineId?:string; photos:{id:string;path:string;mobile?:boolean;type?:string;at?:string}[]
   analyses:PlantAnalysisRecord[]; milestones:PlantMilestone[]; resolutions:PlantHypothesisResolution[]
-  followUps:PlantFollowUp[]; events:{type:string;date:string;result?:string}[]
+  followUps:PlantFollowUp[]; events:{type:string;date:string;result?:string;id?:string;milestoneId?:string;recordedAt?:string;photoId?:string}[]
   memory?:Memory; revision:number; receipts:Record<string,string>
 }
+const compactEvent=({type,date,result}:State["events"][number])=>({type,date,result})
 export class Conflict extends Error {}
 export function facts(s:State,at:number){
   return (s.memory?.facts??[]).filter(f=>f.at<=at&&at-f.at<14*86400000).slice(-4)
@@ -28,7 +29,7 @@ export function context(s:State,at:number){
   const cutoff=toDateKey(addDays(now,-14))
   return {species:p.speciesName,scientific:p.scientificName,soil:p.lastSoilResult??null,checked:p.lastSoilCheckedAt,
     watered:p.lastWateredAt,light:s.room?.lightLevel,position:p.positionInRoom,
-    events:s.events.filter(e=>e.date>=cutoff&&e.date<=day).slice(0,8),
+    events:s.events.filter(e=>e.date>=cutoff&&e.date<=day).slice(0,8).map(compactEvent),
     milestones:s.milestones.filter(m=>m.eventDate&&m.eventDate>=cutoff&&m.eventDate<=day).slice(0,6).map(m=>[m.type,m.eventDate]),
     previous:recent?.summary,recent,phase,plantMemory:facts(s,at)}
 }
@@ -69,7 +70,7 @@ export function detail(s:State,instant:Date){
     tasks:row.tasks,primaryAction:detailAction(row),nextPhoto:row.tasks.includes("add_photo")&&(!row.photo||row.photo.dueAt>toDateKey(now)||phase==="archived")?toDateKey(now):row.photo?.dueAt??null,nextSoil:p.nextCheckAt??null,
     recoveryPhase:phase,recoveryActive:phase!=="archived"&&(hasActiveRecoveryFollowUp(followUps)||selection.recoveryContext)}
   return {card,lastSoilCheck,soilAdvice:adviceCurrent?s.advice??null:null,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult??null,
-    checked:p.lastSoilCheckedAt,freshness,summary:analysis?.summary??null,care:care??null,events:s.events.slice(0,20)}
+    checked:p.lastSoilCheckedAt,freshness,summary:analysis?.summary??null,care:care??null,events:s.events.slice(0,20).map(compactEvent)}
 }
 export function feed(states:State[],now:Date){
   const index=new Map(states.map(s=>[s.plant.id,s]))
@@ -100,7 +101,7 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
         userResult:result,evidenceSource:"soil_check",resolvedAt:stamp})
     }
     s.milestones.unshift({...base,type:"soil_checked",eventDate:day})
-    s.events.unshift({type:"soil_checked",date:day,result})
+    s.events.unshift({recordedAt:stamp,type:"soil_checked",date:day,result})
   }else if(action.kind==="water"){
     if(!row.tasks.includes("water")||effective.lastSoilResult!=="dry"||effective.lastSoilCheckedAt!==day||effective.lastWateredAt===day)throw new Conflict("check_soil_first")
     p.nextCheckAt=toDateKey(addDays(now,nextSoilCheckAfterWatering({plant:p,room:s.room,weather})))
@@ -111,11 +112,11 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     s.advice=undefined
     p.nextAction=null
     p.careScheduleStatus="active"
-    s.events.unshift({type:"watered",date:day})
+    s.events.unshift({recordedAt:stamp,type:"watered",date:day})
   }else if(action.kind==="answers"){
     try{s.memory=chooseAnswer(analysis,s.memory,action.answer,at)}
     catch{throw new Conflict("invalid_or_expired_answer")}
-    s.events.unshift({type:"answered",date:day})
+    s.events.unshift({recordedAt:stamp,type:"answered",date:day})
   }else{
     const a=action.analysis,raw=a.rawResult
     if(a.plantId!==p.id||!raw)throw new Conflict("invalid_analysis")
@@ -145,7 +146,7 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
       s.memory={analysis:a.id,at,turn,facts:prior,choice:prior.some(f=>f.question===turn.q)?"skip":undefined}
     }
     s.analyses.unshift({...a,createdAt:day,recordedAt:stamp})
-    s.events.unshift({type:"photo_check",date:day,result})
+    s.events.unshift({recordedAt:stamp,type:"photo_check",photoId:action.photo?.id,date:day,result})
   }
   s.revision++
   return s

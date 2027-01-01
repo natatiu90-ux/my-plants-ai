@@ -1,3 +1,4 @@
+import {historyPage} from "@/lib/mobile/history"
 import {batch,observed} from "@/lib/mobile/reliability"
 import {createPlant,drafts,locations,reply,type Entry} from "@/lib/mobile/add"
 import {register,reminders,preferences} from "@/lib/mobile/reminders"
@@ -27,7 +28,7 @@ async function dispatch(req:Request,{params}:Params){
   const listing=route==="home"||route==="notifications"
   const valid=length===1?(write?["analyses","plants","devices","preferences"]:["home","homes","notifications","preferences"]).includes(route):
     validId(id)&&(route==="analyses"&&(write?length===3&&kind==="cancel":length===2)||route==="plants"&&(write?
-    length===3&&["water","soil-check","answers","check-ins"].includes(kind):length===2||length===3&&kind==="photos"))
+    length===3&&["water","soil-check","answers","check-ins"].includes(kind):length===2||length===3&&(kind==="photos"||kind==="history")))
   if(!valid)return reply({error:"unknown_route"},404)
   try{
     const token=req.headers.get("authorization")??""
@@ -63,6 +64,10 @@ async function dispatch(req:Request,{params}:Params){
       return reply({...result,plants:result.plants.map(p=>({...p,coverUrl:urls.get(p.id)}))})
     }
     const s=await storage.load(bases[0])
+    if(kind==="history"){
+      const page=historyPage(bases[0],s,new URL(req.url).searchParams)
+      return reply(page.body,page.status)
+    }
     if(kind==="photos")return reply({coverId:s.photos[0]?.id,baselineId:s.baselineId??s.photos[0]?.id,
       photos:await batch(s.photos,async p=>({id:p.id,type:p.type,at:p.at,url:await cover(s,p)}))})
     if(!write)return reply({...detail(s,now),coverUrl:await cover(s)})

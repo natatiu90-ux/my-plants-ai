@@ -35,6 +35,9 @@ export async function source(db:ReturnType<typeof reader>,owner:string,id?:strin
       photos:photos.filter(belongs).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)).map(r=>({id:r.id,path:r.storage_path,type:r.photo_type??undefined,at:r.created_at??undefined})),
       analyses:analyses.filter(belongs).map(map.mapAnalysis),milestones:milestones.filter(belongs).map(map.mapMilestone),
       followUps:followUps.filter(belongs).map(map.mapPlantFollowUp),resolutions:resolutions.filter(belongs).map(map.mapHypothesisResolution),
-      events:events.filter(belongs).map(map.mapCareEvent).map(e=>({type:e.type,date:e.createdAt,result:e.type==="soil_checked"?e.metadata?.result:undefined}))}
+      events:events.filter(belongs).map(r=>{
+        const e=map.mapCareEvent(r)
+        return {id:r.id,milestoneId:r.metadata?.milestoneId,recordedAt:r.created_at,type:e.type,date:e.createdAt,result:e.type==="soil_checked"?e.metadata?.result:undefined}
+      }).sort((a,b)=>b.date.localeCompare(a.date))}
   })
 }

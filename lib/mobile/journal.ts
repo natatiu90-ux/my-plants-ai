@@ -76,7 +76,7 @@ export async function journal(db:ReturnType<typeof createSupabaseAdminClient>,ow
   async function commit(s:State){
     const snapshot:State={
       ...s,plant:{...s.plant,notes:undefined},photos:s.photos.filter(x=>x.mobile),room:undefined,home:undefined,
-      analyses:s.analyses.slice(0,8),events:s.events.slice(0,20),
+      analyses:s.analyses.slice(0,8),events:s.events.slice(0,Math.max(20,s.revision)),
       milestones:s.milestones.map(m=>({...m,note:undefined,customTitle:undefined,customDescription:undefined})),
       memory:s.memory&&Date.now()-s.memory.at<46*86400000?s.memory:undefined
     }

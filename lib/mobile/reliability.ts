@@ -33,7 +33,7 @@ export async function observed(req:Request,parts:string[],work:()=>Promise<Respo
   if(res.status===503)res.headers.set("Retry-After","5")
   if(process.env.VERCEL_ENV==="preview"&&process.env.VERCEL==="1"){
     const label=parts[2]||parts[0]
-    const op=["home","homes","plants","analyses","cancel","check-ins","soil-check","water","answers","photos","devices","notifications","preferences"].includes(label)?label:"other"
+    const op=["home","homes","plants","analyses","cancel","check-ins","soil-check","water","answers","photos","history","devices","notifications","preferences"].includes(label)?label:"other"
     console.info(JSON.stringify({event:"mobile_v1",op,write,status:res.status,ms:Date.now()-start,requestId}))
   }
   return res

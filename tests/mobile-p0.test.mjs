@@ -192,3 +192,33 @@ test('P1 matching photo tasks on different dates are independent',()=>{
  assert.equal(next.followUps.find(t=>t.id==='later').status,'scheduled')
  assert.equal(next.followUps.some(t=>t.id==='today'),false)
 })
+import {historyPage} from '../lib/mobile/history.ts'
+const pageOf=(base,s=base,q='')=>historyPage(base,s,new URLSearchParams(q))
+test('P2 deduplicate explicit links only, preserve distinct actions, hide private data',()=>{
+ const s=base(),plantId=s.plant.id
+ s.events=[{id:'one',type:'watered',date,milestoneId:'m'},{id:'two',type:'watered',date}]
+ s.milestones=[{plantId,id:'m',type:'watered',eventDate:date,note:'private'},
+  {plantId,id:'repot',type:'repotted',eventDate:null,createdAt:date,photoId:'foreign'},
+  {plantId:'other',type:'pruned',id:'bad',eventDate:date}]
+ s.analyses=[{plantId,id:'a',createdAt:date,rawResult:{analysisMode:'plant_checkin',checkinResult:'stable',secret:'private'}}]
+ const page=pageOf(s).body
+ assert.equal(page.total,4)
+ assert.equal(page.items.filter(e=>e.type==='watered').length,2)
+ assert.equal(page.items.at(-1).date,null)
+ assert.equal(page.items.find(e=>e.type==='photo_check').result,'stable')
+ assert.doesNotMatch(JSON.stringify(page),/private|foreign|pruned/)
+ assert.doesNotMatch(JSON.stringify(context(s,+now).events),/milestoneId|recordedAt/)
+})
+test('P2 full original timeline survives truncated cache, outdated cursors rejected',()=>{
+ const s=base()
+ s.events=Array.from({length:48},(_,i)=>({id:String(i),type:'watered',date:toDateKey(addDays(now,-i-1))})).reverse()
+ const next=soil(s,'slightly_damp')
+ next.events=next.events.slice(0,20)
+ const page=pageOf(s,next).body
+ assert.equal(page.total,49)
+ assert.equal(page.items[0].type,'soil_checked')
+ assert.equal(page.items[1].id,'care-0')
+ assert.equal(pageOf(s,next,'cursor='+page.nextCursor).body.items[0].id,'care-19')
+ assert.equal(pageOf(s,s,'cursor='+page.nextCursor).status,409)
+ assert.equal(pageOf(s,{...next,revision:28}).body.incomplete,true)
+})

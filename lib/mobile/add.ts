@@ -128,7 +128,7 @@ export async function createPlant(req:Request,db:DB,owner:string,j:Journal,now:D
   const day=toDateKey(calendar(now,s.zone))
   Object.assign(p,{homeName:b.name.trim(),homeId:home?.id,roomId:room?.id,positionInRoom:b.position??undefined,nextCheckAt:day})
   s.analyses[0].createdAt=toDateKey(calendar(new Date(draft.at),s.zone))
-  s.events.push({type:"plant_added",date:day})
+  s.events.push({type:"plant_added",date:day,recordedAt:now.toISOString()})
   s.receipts[b.actionId]=hash
   await j.put("catalog",p.id,s)
   return reply({...detail(s,now),replayed:false},201)
