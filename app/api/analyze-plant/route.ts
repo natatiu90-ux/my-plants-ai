@@ -1,3 +1,4 @@
+import {observe,type Attempt} from "@/lib/analytics/preview"
 import {memoryEnabled,signTurn} from "@/lib/preview-memory-server";
 import {promptV4,validatedTurn} from "@/lib/preview-prompt";
 import OpenAI from "openai";
@@ -927,6 +928,10 @@ function parseBoolean(value: FormDataEntryValue | null) {
 }
 
 export async function POST(request: Request) {
+  return observe(request, attempt => analyze(request, attempt))
+}
+
+async function analyze(request: Request, attempt: Attempt) {
   const startedAt = Date.now();
   const trace: AnalyzeTraceEvent[] = [];
   traceEvent(trace, "request_received", {
@@ -936,6 +941,7 @@ export async function POST(request: Request) {
   });
   const user = await getUserFromRequest(request).catch(() => null);
   if (!user) return diagnosticResponse("Authentication required.", 401, undefined, "authenticate", trace);
+  if(user.app_metadata?.qa!==true)attempt.owner=user.id
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     const message = process.env.NODE_ENV === "development" ? "OPENAI_API_KEY is not configured." : "Plant analysis is unavailable.";
@@ -957,6 +963,7 @@ export async function POST(request: Request) {
   const environmentContext = String(formData.get("environmentContext") ?? "");
   const analysisMode = String(formData.get("analysisMode") ?? "initial_or_photo_analysis");
   if (!["initial_add_fast", "plant_checkin", "recommendation_refresh", "initial_or_photo_analysis"].includes(analysisMode)) return diagnosticResponse("Invalid analysis mode.", 400);
+  attempt.mode=analysisMode
   const isInitialAddFast = isInitialAddFastAnalysisMode(analysisMode);
   const isPlantCheckin = analysisMode === "plant_checkin";
   const baseSchema = isInitialAddFast ? compactSchema : schema;
@@ -1087,10 +1094,12 @@ export async function POST(request: Request) {
   const admission = await beginAnalysisRequest(user.id, requestKey).catch(() => null);
   if (!admission) return diagnosticResponse("Analysis temporarily unavailable.", 503, undefined, "request_guard", trace);
   if (admission.kind === "cached") {
+    attempt.hit=true
     console.info("plant_ai_cache_hit", { analysisMode });
     return NextResponse.json({ ...admission.result, trace, cached: true });
   }
   if (admission.kind === "pending") {
+    attempt.pending=true
     console.info("plant_ai_wait", { analysisMode });
     return NextResponse.json({ok:false, error:"Analysis already in progress.", stage:"request_guard"},
       {status:429, headers:{"X-Plant-AI-State":"pending","Retry-After":"3","Cache-Control":"no-store"}});
@@ -1352,6 +1361,7 @@ export async function POST(request: Request) {
       { signal: controller.signal }
     );
     const usage = analysisUsage(response.model ?? model, response.usage);
+    attempt.call={id:response.id,model:response.model??model,usage}
     console.info("plant_ai_usage", { analysisMode, model: response.model ?? model, imageCount: optimizedImages.length, responseId: response.id, ...usage });
     traceEvent(trace, "openai_response_received", {
       model: response.model ?? model,
@@ -1456,4 +1466,3 @@ export async function POST(request: Request) {
     if (!requestSucceeded) await finishAnalysisRequest(user.id, requestKey, undefined, admission.slot).catch(() => console.warn("ai_request_guard_finish_failed"));
   }
 }
-

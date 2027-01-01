@@ -22,7 +22,7 @@ export const events={
   add_started:client({}),
   photos_selected:client({source,count:v=>integer(v)&&Number(v)>=1&&Number(v)<=3}),
   analysis_requested:client({mode}),
-  analysis_finished:server({mode,durationMs,outcome:one("ok","invalid","timeout","rate_limit","error","cancelled"),cacheHit:v=>typeof v==="boolean"}),
+  analysis_finished:server({mode,durationMs,outcome:one("ok","invalid","timeout","pending","rate_limit","error","cancelled"),cacheHit:v=>typeof v==="boolean"}),
   ai_usage:server({mode,model:one("gpt-6.1-terra","other"),inputTokens:usage,outputTokens:usage,cachedInputTokens:usage,
     estimatedCostUsd:v=>v===null||(typeof v==="number"&&Number.isFinite(v)&&v>=0)}),
   analysis_viewed:client({mode}),

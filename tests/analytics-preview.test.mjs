@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
+import {analysisUsage} from '../lib/ai-request-policy.ts'
+process.env.VERCEL_ENV='preview'
+process.env.VERCEL_GIT_COMMIT_REF='preview/analytics-p0'
+process.env.SUPABASE_SERVICE_ROLE_KEY='offline'
+const objects=new Map()
+let offline=false,reads=0
+const storage={
+ list:async(dir,{offset,limit})=>{
+   const names=new Set([...objects.keys()].filter(k=>k.startsWith(dir+'/')).map(k=>k.slice(dir.length+1).split('/')[0]))
+   return {data:[...names].sort().slice(offset,offset+limit).map(name=>({name}))}
+ },
+ download:async p=>({data:new Blob([objects.get(p)])}),
+ upload:async(p,b,opt)=>{
+   assert.equal(opt.upsert,false)
+   if(objects.has(p))return {error:true}
+   objects.set(p,b);return {}
+ },
+ remove:async paths=>{for(const p of paths)objects.delete(p);return {}}
+}
+globalThis.admin={storage:{getBucket:async b=>{
+ assert.equal(b,'my-plants-preview-ai-v1')
+ return {data:{public:offline}}
+},from:()=>storage}}
+globalThis.client={from(t){
+ return {select(){return this},eq(k,v){assert.equal(k,'user_id');assert.equal(v,'owner');return this},
+ gte(k,v){assert.equal(k,'created_at');assert.ok(Date.parse(v));return this},order(){return this},
+ range(){
+ reads++
+ return {data:t==='plants'?[{id:'p'}]:t==='plant_analyses'?[{plant_id:'p',mode:'plant_checkin'}]:
+ ['direct_water','baseline_history','manual_history'].map(source=>({plant_id:'p',type:'watered',source}))
+ .concat([{plant_id:'p',type:'soil_checked',reading:'not_sure'},{plant_id:'p',type:'soil_checked',reading:'dry'}])}
+ }}
+}}
+const stubs={'@/lib/supabase/server':'export const createSupabaseAdminClient=()=>globalThis.admin,getUserFromRequest=async req=>({id:req.headers.get("authorization").slice(7)})',
+ '@supabase/supabase-js':'export const createClient=()=>globalThis.client'}
+registerHooks({resolve(s,c,next){return Object.hasOwn(stubs,s)?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(stubs[s])}:next(s,c)}})
+const api=await import('../app/api/analytics/route.ts')
+const {observe,record}=await import('../lib/analytics/preview.ts')
+const url='https://example.test/api/analytics'
+async function run(method='GET',owner='owner',body){
+ const req=new Request(url,{method,headers:owner?{authorization:'Bearer '+owner}:{},body:JSON.stringify(body)})
+ const r=await api[method](req)
+ assert.equal(r.headers.get('cache-control'),'private, no-store')
+ return [r.status,await r.json()]
+}
+const mode='initial_add_fast',model='gpt-6.1-terra'
+const call={id:'private-response',model,usage:analysisUsage(model,{input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:200}})}
+test('preview off by default, verified account required, no consent no persistence',async()=>{
+ assert.equal((await run('GET',''))[0],401)
+ assert.equal((await run('POST','owner',{consent:true}))[0],400)
+ await record({owner:'owner',mode,call},200,Date.now())
+ assert.deepEqual(await run(),[200,{enabled:false}])
+ assert.equal(reads+objects.size,0)
+})
+test('actual response counted once even on parser failure, cache hit, pending and timeout separated',async()=>{
+ const opt=()=>run('POST','owner',{consent:true,version:1})
+ const [,who]=await opt()
+ assert.equal((await opt())[1].since,who.since)
+ const attempt={owner:'owner',mode,call}
+ await record(attempt,200,0)
+ await record(attempt,502,Date.now())
+ await record(attempt,200,Date.now())
+ await record({...attempt,hit:true},200,Date.now())
+ await record({owner:'owner',mode,pending:true},429,Date.now())
+ await record({owner:'owner',mode},504,Date.now())
+ const [,r]=await run()
+ assert.equal(r.ai.requests,5)
+ assert.equal(r.ai.byMode[mode].providerResponses,1)
+ assert.equal(r.ai.success,2)
+ assert.equal(r.ai.pending,1)
+ assert.equal(r.ai.unsuccessful,2)
+ assert.equal(r.ai.cacheHits,1)
+ assert.equal(r.ai.providerResponses,1)
+ assert.equal(r.ai.knownCostUsd,0.00131)
+ assert.deepEqual(r.care,{plantsAdded:1,directWaterings:1,photoChecks:1,soilChecks:1,unsureChecks:1})
+ assert.doesNotMatch(JSON.stringify(r),/actorId|private-response|owner/)
+ assert.deepEqual(await run('GET','other'),[200,{enabled:false}])
+ assert.ok([...objects].every(([p,b])=>!p.includes('owner')&&!b.includes('private-response')&&!b.includes('actorId')))
+})
+test('unknown cost, failed storage, opt-out and production exclusion',async()=>{
+ await record({owner:'owner',mode,call:{model:'unknown',id:'another',usage:analysisUsage('other',null)}},200,Date.now())
+ assert.equal((await run())[1].ai.unknownCost,1)
+ offline=true
+ const response=await observe(new Request(url),async a=>{Object.assign(a,{owner:'owner',mode,call});return new Response('ok')})
+ assert.equal(await response.text(),'ok')
+ offline=false
+ assert.deepEqual(await run('DELETE'),[200,{enabled:false}])
+ assert.equal(objects.size,0)
+ process.env.VERCEL_ENV='production'
+ assert.equal((await run())[0],404)
+ await record({owner:'owner',mode,call},200,Date.now())
+ assert.equal(objects.size,0)
+})
