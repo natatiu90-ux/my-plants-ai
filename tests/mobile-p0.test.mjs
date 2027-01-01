@@ -136,3 +136,13 @@ test('P0 old V4 recommendation and answer do not leak into current decisions',()
  assert.equal(detail(s,at).card.tasks.includes('water'),false)
  assert.throws(()=>transition(s,{kind:'answers',answer:s.memory.turn.id+':o0'},randomUUID(),at),Conflict)
 })
+test('P0 snapshot migration preserves history, rejects changed rollback',async()=>{
+ const {up,down}=await import('../scripts/mobile-staging/care-migration.mjs')
+ const old=JSON.parse(JSON.stringify(soil(base(),'dry')))
+ const rows=[old],bundle=JSON.parse(JSON.stringify(up(rows,addDays(now,65))))
+ assert.deepEqual(down(bundle),rows)
+ assert.equal(bundle.data[0].next.plant.lastSoilResult,undefined)
+ assert.deepEqual(bundle.data[0].next.events,old.events)
+ bundle.data[0].next.revision++
+ assert.throws(()=>down(bundle))
+})
