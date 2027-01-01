@@ -95,3 +95,44 @@ test('a late UTC check uses the home day and expires at local midnight',()=>{
  assert.equal(detail(checked,new Date('2026-12-31T21:59:00Z')).card.primaryAction,'water')
  assert.equal(detail(checked,new Date('2026-12-31T22:01:00Z')).card.primaryAction,'check_soil')
 })
+test('P0 recovery boundaries use visual evidence, not the last routine watering',()=>{
+ const s=base()
+ const plantId=s.plant.id
+ s.followUps=[{id:'a',plantId,reason:'after_repotting',taskType:'add_photo',createdAt:date,status:'scheduled',dueAt:toDateKey(addDays(now,21))}]
+ s.analyses=[{id:'a',plantId,createdAt:date,condition:'healthy',summary:{ru:'Старая'},recommendations:[],rawResult:{plantStatus:'healthy'}}]
+ for(const [days,phase] of [[14,'active'],[15,'check'],[30,'check'],[31,'uncertain'],[60,'uncertain'],[61,'archived']]){
+   const at=addDays(now,days)
+   const d=detail(s,at)
+   assert.equal(d.card.recoveryPhase,phase)
+   assert.equal(d.card.recoveryActive,days<=60)
+   assert.deepEqual(feed([s],at).plants[0],d.card)
+   if(days>14)assert.ok(d.card.tasks.includes('add_photo'))
+   if(days>30)assert.equal(d.card.status,'watch')
+   assert.equal(d.summary,null)
+   assert.equal(context(s,+at).previous,undefined)
+ }
+ assert.equal(s.followUps[0].status,'scheduled')
+})
+test('P0 dry reading expires locally, last reading and events remain',()=>{
+ const dry=soil(base(),'dry'),day=addDays(now,1)
+ const d=detail(dry,day)
+ assert.equal(d.soil,null)
+ assert.equal(d.lastSoilCheck.result,'dry')
+ assert.equal(d.card.primaryAction,'check_soil')
+ assert.equal(context(dry,+day).soil,null)
+ const unsure=transition(dry,{kind:'soil-check',soil:'not_sure'},randomUUID(),day)
+ assert.equal(unsure.resolutions.length,0)
+ assert.equal(detail(unsure,day).soil,null)
+ assert.equal(detail(unsure,day).lastSoilCheck.result,'not_sure')
+ assert.throws(()=>transition(unsure,{kind:'water'},randomUUID(),day),Conflict)
+ assert.equal(dry.resolutions.length,1)
+})
+test('P0 old V4 recommendation and answer do not leak into current decisions',()=>{
+ const d={status:'watch',summary:'Старое наблюдение',days:2,watch:'Сравни край',now:''}
+ const s=photo(base(),true,{id:randomUUID(),q:'Изменения?',items:[{code:'o0',label:'Нет',result:d,follow:false}],base:d})
+ const at=addDays(now,31)
+ assert.equal(detail(s,at).care,null)
+ assert.equal(context(s,+at).recent,undefined)
+ assert.equal(detail(s,at).card.tasks.includes('water'),false)
+ assert.throws(()=>transition(s,{kind:'answers',answer:s.memory.turn.id+':o0'},randomUUID(),at),Conflict)
+})

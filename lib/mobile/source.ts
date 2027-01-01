@@ -1,6 +1,7 @@
 import {createClient} from "@supabase/supabase-js"
 import * as map from "../repositories/mappers"
-import {normalize,type State} from "./care"
+import {legacyTest} from "./cohort"
+import {type State} from "./care"
 
 export function reader(token:string){
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,{
@@ -18,7 +19,7 @@ export async function source(db:ReturnType<typeof reader>,owner:string,id?:strin
     if(result.data.length<500)return all
     }
   }
-  const plants=(await rows("plants",map.mapPlant,"id")).map(map.mapPlant)
+  const plants=(await rows("plants",map.mapPlant,"id")).map(map.mapPlant).filter(p=>id||!legacyTest(p.id))
   if(!plants.length)return []
   const [rooms,homes,photos,milestones,analyses,followUps,resolutions,events]=await Promise.all([
     rows("rooms",map.mapRoom,""),rows("homes",map.mapHome,""),rows("plant_photos",map.mapPhoto),
@@ -30,10 +31,10 @@ export async function source(db:ReturnType<typeof reader>,owner:string,id?:strin
   return plants.map((plant):State=>{
     const belongs=(r:{plant_id:string})=>r.plant_id===plant.id
     const room=rooms.find(x=>x.id===plant.roomId),home=homes.find(x=>x.id===plant.homeId)
-    return normalize({plant,zone:(home as {timezone?:string}|undefined)?.timezone||settings.data?.timezone||"UTC",room:room&&map.mapRoom(room),home:home&&map.mapHome(home),revision:0,receipts:{},
+    return {plant,zone:(home as {timezone?:string}|undefined)?.timezone||settings.data?.timezone||"UTC",room:room&&map.mapRoom(room),home:home&&map.mapHome(home),revision:0,receipts:{},
       photos:photos.filter(belongs).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)).map(r=>({id:r.id,path:r.storage_path})),
       analyses:analyses.filter(belongs).map(map.mapAnalysis),milestones:milestones.filter(belongs).map(map.mapMilestone),
       followUps:followUps.filter(belongs).map(map.mapPlantFollowUp),resolutions:resolutions.filter(belongs).map(map.mapHypothesisResolution),
-      events:events.filter(belongs).map(map.mapCareEvent).map(e=>({type:e.type,date:e.createdAt,result:e.type==="soil_checked"?e.metadata?.result:undefined}))})
+      events:events.filter(belongs).map(map.mapCareEvent).map(e=>({type:e.type,date:e.createdAt,result:e.type==="soil_checked"?e.metadata?.result:undefined}))}
   })
 }

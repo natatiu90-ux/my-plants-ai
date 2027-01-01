@@ -1,6 +1,6 @@
 import type {Plant, PlantMilestone, PlantAnalysisRecord, PlantFollowUp, PlantHypothesisResolution, Room, HomeContext, SoilCheckResult} from "@/types/plant"
-import {currentSoil} from "../current-soil"
-import {visualPolicy} from "../recommendation-refresh"
+import {soilView,evidence} from "./policy"
+
 import {homeFeed,homeRow,detailAction} from "../home-feed"
 import {plantDisplayName} from "../plant-display"
 import {addDays,toDateKey} from "../date-format"
@@ -8,7 +8,7 @@ import {projectMemory,chooseAnswer,conversationV4,type Memory,type Turn} from ".
 import {calculateSoilCheckCareResolution,nextSoilCheckAfterWatering} from "../soil-care"
 import type {HomeWeatherContext} from "../weather-context"
 import {deriveRepeatedPhotoStatus} from "../plant-status-transition"
-import {classifyPlantCheckinResult,nextFollowUpDate,nextReasonAfterPhotoCheck,effectivePhotoFollowUps,hasActiveRecoveryFollowUp} from "../plant-follow-ups"
+import {classifyPlantCheckinResult,nextFollowUpDate,nextReasonAfterPhotoCheck,hasActiveRecoveryFollowUp} from "../plant-follow-ups"
 import {selectPlantDetailAnalysisContext} from "../plant-analysis-context"
 
 export type State={
@@ -22,12 +22,15 @@ export function facts(s:State,at:number){
   return (s.memory?.facts??[]).filter(f=>f.at<=at&&at-f.at<14*86400000).slice(-4)
 }
 export function context(s:State,at:number){
-  const p=s.plant
-  const fresh=p.lastSoilCheckedAt===toDateKey(calendar(new Date(at),s.zone))
-  return {species:p.speciesName,scientific:p.scientificName,soil:fresh?p.lastSoilResult:null,checked:p.lastSoilCheckedAt,
+  const now=calendar(new Date(at),s.zone),day=toDateKey(now)
+  const {plant:p}=soilView(s,day)
+  const {phase,recent}=evidence(s,now)
+  const cutoff=toDateKey(addDays(now,-14))
+  return {species:p.speciesName,scientific:p.scientificName,soil:p.lastSoilResult??null,checked:p.lastSoilCheckedAt,
     watered:p.lastWateredAt,light:s.room?.lightLevel,position:p.positionInRoom,
-    events:s.events.slice(0,8),milestones:s.milestones.slice(0,6).map(m=>[m.type,m.eventDate]),
-    previous:s.analyses[0]?.summary,plantMemory:facts(s,at)}
+    events:s.events.filter(e=>e.date>=cutoff&&e.date<=day).slice(0,8),
+    milestones:s.milestones.filter(m=>m.eventDate&&m.eventDate>=cutoff&&m.eventDate<=day).slice(0,6).map(m=>[m.type,m.eventDate]),
+    previous:recent?.summary,recent,phase,plantMemory:facts(s,at)}
 }
 // Use local calendar fields for the shared web rules. Keep stored instants UTC.
 export function calendar(instant:Date,zone?:string){
@@ -38,33 +41,35 @@ export function calendar(instant:Date,zone?:string){
     return new Date(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,parts.second)
   }catch{return instant}
 }
-export function normalize(s:State){
-  const events=s.events.filter(e=>e.type==="watered"||e.type==="soil_checked").map(e=>({
-    type:e.type==="watered"?"watered" as const:"soil_checked" as const,id:"",plantId:s.plant.id,createdAt:e.date}))
-  const result=currentSoil(s.plant,events,s.resolutions)
-  return {...s,plant:result.plant!,resolutions:result.resolutions}
-}
 function evaluate(s:State,instant:Date){
   const now=calendar(instant,s.zone)
+  const {phase,recent,followUps,freshness}=evidence(s,now)
   const m=s.memory
-  const projected=m&&{...m,at:+calendar(new Date(m.at),s.zone),answeredAt:m.answeredAt?+calendar(new Date(m.answeredAt),s.zone):undefined}
-  const latest=s.analyses[0]
-  const analysis=latest&&projectMemory(latest,projected,now.getTime())
-  const followUps=effectivePhotoFollowUps(s.plant,s.followUps,s.analyses,s.milestones)
-  return {analysis,followUps,now,row:homeRow({...s,followUps,analysis},now)}
+  const projected=m&&m.at<=+instant?{...m,at:+calendar(new Date(m.at),s.zone),answeredAt:m.answeredAt?+calendar(new Date(m.answeredAt),s.zone):undefined}:undefined
+  const analysis=recent&&projectMemory(recent,projected,now.getTime())
+  const {plant,resolutions}=soilView(s,toDateKey(now))
+  const row=homeRow({...s,plant,resolutions,followUps,analysis},now)
+  const reevaluate=phase==="uncertain"||phase==="archived"||(!recent&&s.analyses.length>0&&phase==="none"&&freshness==="history")
+  if(reevaluate&&row.health.status!=="action_needed"&&row.health.status!=="needs_attention"){
+    row.health={...row.health,status:"watch",reason:"visual_update_needed"}
+  }
+  if((reevaluate||phase==="check")&&!row.tasks.includes("add_photo")){
+    row.tasks.push("add_photo")
+    if(row.priority===3)row.priority=2
+    if(row.tasks.length===1)row.orderDate=toDateKey(now)
+  }
+  return {analysis,followUps,now,row,phase,freshness,plant,resolutions}
 }
 export function detail(s:State,instant:Date){
-  const {analysis,row,followUps,now}=evaluate(s,instant)
-  const p=s.plant
-  const selection=selectPlantDetailAnalysisContext({...s,followUps,now,secondaryDataReady:true,hypothesisResolutions:s.resolutions})
+  const {analysis,row,followUps,now,phase,freshness,plant:p,resolutions}=evaluate(s,instant)
+  const selection=selectPlantDetailAnalysisContext({...s,plant:p,followUps,now,secondaryDataReady:true,hypothesisResolutions:resolutions})
   const care=analysis&&conversationV4(analysis,"ru",now)
-  const freshness=visualPolicy(selection.meaningfulAnalysis,now,selection.recoveryContext)
   const card={id:p.id,name:plantDisplayName(p,"Растение"),species:p.speciesName,homeId:p.homeId,
     coverId:s.photos[0]?.id??null,revision:s.revision,status:row.health.status,reason:row.health.reason,
-    tasks:row.tasks,primaryAction:detailAction(row),nextPhoto:row.photo?.dueAt??null,nextSoil:p.nextCheckAt??null,
-    recoveryActive:hasActiveRecoveryFollowUp(followUps)||selection.recoveryContext}
-  return {card,soilAdvice:p.lastSoilCheckedAt===toDateKey(now)?s.advice:null,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult,
-    checked:p.lastSoilCheckedAt,freshness,summary:freshness==="history"||freshness==="stale"?null:selection.meaningfulAnalysis?.summary,care:care??null,events:s.events.slice(0,20)}
+    tasks:row.tasks,primaryAction:detailAction(row),nextPhoto:row.tasks.includes("add_photo")&&(!row.photo||row.photo.dueAt>toDateKey(now)||phase==="archived")?toDateKey(now):row.photo?.dueAt??null,nextSoil:p.nextCheckAt??null,
+    recoveryPhase:phase,recoveryActive:phase!=="archived"&&(hasActiveRecoveryFollowUp(followUps)||selection.recoveryContext)}
+  return {card,lastSoilCheck:s.plant.lastSoilCheckedAt?{date:s.plant.lastSoilCheckedAt,result:s.plant.lastSoilResult}:s.events.find(e=>e.type==="soil_checked")??null,soilAdvice:s.plant.lastSoilCheckedAt===toDateKey(now)?s.advice:null,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult??null,
+    checked:p.lastSoilCheckedAt,freshness,summary:analysis?.summary??null,care:care??null,events:s.events.slice(0,20)}
 }
 export function feed(states:State[],now:Date){
   const index=new Map(states.map(s=>[s.plant.id,s]))
@@ -76,12 +81,12 @@ export type Action={kind:"soil-check";soil:SoilCheckResult}|{kind:"water"}|{kind
   {kind:"check-ins";analysis:PlantAnalysisRecord;turn?:Turn;photo?:State["photos"][number]}
 export function transition(input:State,action:Action,id:string,instant:Date,weather?:HomeWeatherContext):State{
   const s=structuredClone(input),p=s.plant,stamp=instant.toISOString(),at=instant.getTime()
-  const {row,followUps,now}=evaluate(s,instant)
+  const {row,followUps,now,phase,analysis,resolutions}=evaluate(s,instant)
   const day=toDateKey(now)
   const base={plantId:p.id,id,createdAt:stamp}
   if(action.kind==="soil-check"){
     const result=action.soil
-    const plan=calculateSoilCheckCareResolution(p,result,s.milestones,s.resolutions,{room:s.room,weather,now})
+    const plan=calculateSoilCheckCareResolution(p,result,s.milestones,resolutions,{room:s.room,weather,now})
     if(p.lastWateredAt===day&&plan.nextAction==="water")throw new Conflict("already_watered")
     s.advice=plan.message
     p.lastSoilCheckedAt=day
@@ -89,8 +94,8 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     p.nextAction=plan.nextAction
     p.nextCheckAt=plan.nextCheckAt??undefined
     p.careScheduleStatus=plan.careScheduleStatus
+    s.resolutions=s.resolutions.filter(r=>r.hypothesis!=="soil_condition")
     if(result!=="not_sure"){
-      s.resolutions=s.resolutions.filter(r=>r.hypothesis!=="soil_condition")
       s.resolutions.unshift({...base,hypothesis:"soil_condition",status:result==="slightly_damp"?"ruled_out":"confirmed",
         userResult:result,evidenceSource:"soil_check",resolvedAt:stamp})
     }
@@ -108,7 +113,7 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     p.careScheduleStatus="active"
     s.events.unshift({type:"watered",date:day})
   }else if(action.kind==="answers"){
-    try{s.memory=chooseAnswer(s.analyses[0],s.memory,action.answer,at)}
+    try{s.memory=chooseAnswer(analysis,s.memory,action.answer,at)}
     catch{throw new Conflict("invalid_or_expired_answer")}
     s.events.unshift({type:"answered",date:day})
   }else{
@@ -116,13 +121,16 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     if(a.plantId!==p.id||!raw)throw new Conflict("invalid_analysis")
     const result=classifyPlantCheckinResult(raw)
     const active=followUps.find(f=>f.status==="scheduled"||f.status==="due")??row.photo
-    const reason=p.status==="needs_attention"&&(!active||active.reason==="stable")?"recovery_monitoring":active?.reason??"stable"
-    const next=nextReasonAfterPhotoCheck(reason,raw,followUps,s.milestones,now)
-    p.status=deriveRepeatedPhotoStatus({previousPlant:p,previousAnalysis:s.analyses[0],incomingCondition:a.condition,
-      incomingRawResult:raw,followUps,milestones:s.milestones,now})
+    const reset=phase==="archived"
+    const priorChecks=reset?[]:followUps
+    const reason=reset?"stable":p.status==="needs_attention"&&(!active||active.reason==="stable")?"recovery_monitoring":active?.reason??"stable"
+    const next=nextReasonAfterPhotoCheck(reason,raw,priorChecks,s.milestones,now)
+    p.status=deriveRepeatedPhotoStatus({previousPlant:p,previousAnalysis:analysis,incomingCondition:a.condition,
+      incomingRawResult:raw,followUps:priorChecks,milestones:s.milestones,now})
     const task={...base,taskType:"add_photo" as const,completedPhotoIds:action.photo?[action.photo.id]:[]}
+    if(reset&&result==="unclear"&&p.status!=="needs_attention")p.status="check_soon"
     s.followUps=[{...task,id:id+"-next",status:"scheduled",reason:next,dueAt:nextFollowUpDate(next,result,now)},
-      {...task,reason,result,status:"completed",dueAt:day,updatedAt:stamp},...followUps.filter(f=>f.id!==active?.id)]
+      {...task,reason,result,status:"completed",dueAt:day,updatedAt:stamp},...followUps.filter(f=>f.id!==active?.id),...(reset&&active?[{...active,status:"skipped" as const}]:[])]
     if(action.photo){
       s.photos.splice(1,0,action.photo)
       if(result!=="unclear")s.baselineId=action.photo.id

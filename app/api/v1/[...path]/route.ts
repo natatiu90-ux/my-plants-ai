@@ -93,14 +93,13 @@ async function dispatch(req:Request,{params}:Params){
       data.append("photoSources","comparison_baseline")
       data.append("photoTypes","overview")
       data.append("photoTypes","overview")
-      const ctx=context(s,now.getTime())
-      const prev=s.analyses[0]
+      const {recent:prev,phase,...ctx}=context(s,now.getTime())
       const weather=await loadHomeWeatherContext(s.home,AbortSignal.timeout(2500))
       const fields={environmentContext:JSON.stringify({position:ctx.position,light:ctx.light,heat:weather.heatLevel}),locale:"ru",analysisMode:"plant_checkin",currentCommonName:ctx.species,currentScientificName:ctx.scientific??"",
         currentLightCondition:ctx.light??"",comparisonTargetPhotoIds:JSON.stringify([photo.id]),
-        previousAnalysis:JSON.stringify({...ctx,condition:prev?.condition??s.plant.status,plantStatus:prev?.rawResult?.plantStatus,
+        previousAnalysis:JSON.stringify({...ctx,condition:prev?.condition??"unknown",plantStatus:prev?.rawResult?.plantStatus,
           visibleObservations:prev?.rawResult?.visibleObservations,summary:prev?.summary,createdAt:prev?.createdAt}),
-        recentCareEvents:JSON.stringify(ctx.events),followUpReason:s.followUps.find(f=>["scheduled","due"].includes(f.status))?.reason??"new_photo_checkin"}
+        recentCareEvents:JSON.stringify(ctx.events),followUpReason:phase==="archived"?"new_photo_checkin":s.followUps.find(f=>["scheduled","due"].includes(f.status))?.reason??"new_photo_checkin"}
       for(const [k,v] of Object.entries(fields))data.set(k,v)
       const response=await analyze(new Request(req.url,{method:"POST",headers:{authorization:token},body:data}))
       if(!response.ok)throw reply({error:"analysis_failed"},response.status)
