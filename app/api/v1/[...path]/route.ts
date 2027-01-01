@@ -46,8 +46,10 @@ async function dispatch(req:Request,{params}:Params){
       return reply({homes:loc.homes.map(h=>({id:h.id,name:h.name})),rooms:loc.rooms.map(r=>({id:r.id,name:r.name,homeId:r.homeId}))})
     }
     if(route==="plants"&&!id)return await createPlant(req,db,user.id,storage,now)
-    const bases=await source(db,user.id,id)
-    const catalog=await batch(await storage.names("catalog",id),key=>storage.get<Entry>("catalog",key))
+    const view=!write&&(kind==="history"||kind==="photos")?kind:undefined
+    const bases=await source(db,user.id,id,view)
+    const catalog=id?(bases.length?[]:[await storage.get<Entry>("catalog",id)]):
+      await batch(await storage.names("catalog"),key=>storage.get<Entry>("catalog",key))
     for(const entry of catalog)if(entry&&!("cancelled" in entry))bases.push(entry)
     if(!listing&&!bases.length)return reply({error:"not_found"},404)
     const cover=async(s:State,photo=s.photos[0])=>{

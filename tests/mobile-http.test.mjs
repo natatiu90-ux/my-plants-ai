@@ -335,3 +335,57 @@ test('P2 more than twenty commands survive encrypted snapshot reload',async()=>{
  await j.commit({...base,revision:35,events})
  assert.equal((await j.load(base)).events.length,35)
 })
+test('P2 minimal history and gallery reads match full source, including second SQL page',async()=>{
+ const {source}=await import('../lib/mobile/source.ts')
+ const {historyPage}=await import('../lib/mobile/history.ts')
+ const created_at='2026-03-05T12:00:00Z',event_date='2026-03-05'
+ const row={plant_id:id,created_at,event_date}
+ const data={
+   plants:[{id,status:'healthy',species_name:'Croton'}],
+   plant_photos:[{...row,id:'photo',storage_path:'path',is_cover:true,photo_type:'overview'}],
+   plant_milestones:[{...row,id:'m',type:'soil_checked',photo_id:'photo',note:'private'}],
+   care_events:Array.from({length:501},(_,i)=>({...row,id:'e'+i,type:'soil_checked',metadata:{milestoneId:i?'':'m',result:'dry'}})),
+   plant_analyses:[{...row,id:'a',raw_result:{analysisMode:'plant_checkin',checkinResult:'stable',advice:'private'}},
+     {...row,id:'b',raw_result:{analysisMode:'initial_add_fast'}}]
+ }
+ const log=[]
+ const fake={from(table){
+   let cols,filters={}
+   return {select(c){cols=c;return this},eq(k,v){filters[k]=v;return this},order(){return this},
+     maybeSingle(){log.push([table,cols]);return {data:null}},
+     range(start,end){
+       log.push([table,cols])
+       assert.equal(filters.user_id,owner)
+       if(data[table])assert.equal(filters[table==='plants'?'id':'plant_id'],id)
+       let list=data[table]??[]
+       if(filters['raw_result->>analysisMode'])list=list.filter(r=>r.raw_result.analysisMode===filters['raw_result->>analysisMode'])
+       return {data:list.slice(start,end+1).map(r=>cols==='*'?r:Object.fromEntries(cols.split(',').map(col=>{
+         if(!col.includes(':'))return [col,r[col]]
+         const [alias,expr]=col.split(':'),[k,f]=expr.split(/->>?/)
+         return [alias,r[k]?.[f]]
+       })))}
+     }}
+ }}
+ const [full]=await source(fake,owner,id)
+ assert.equal(log.length,11)
+ log.length=0
+ const [partial]=await source(fake,owner,id,'history')
+ const page=(s,q='')=>historyPage(s,s,new URLSearchParams(q)).body
+ assert.deepEqual(page(partial),page(full))
+ assert.equal(page(partial).total,502)
+ let cursor=page(full).nextCursor,seen=page(full).items.length
+ while(cursor){
+   const q='cursor='+cursor
+   const ref=page(full,q)
+   assert.deepEqual(page(partial,q),ref)
+   seen+=ref.items.length
+   cursor=ref.nextCursor
+ }
+ assert.equal(seen,502)
+ assert.equal(log.length,6)
+ assert.equal(log.some(([,cols])=>cols==='*'||cols.split(',').includes('raw_result')),false)
+ log.length=0
+ const [gallery]=await source(fake,owner,id,'photos')
+ assert.deepEqual(gallery.photos,full.photos)
+ assert.deepEqual(log.map(([t])=>t),['plants','plant_photos'])
+})
