@@ -36,7 +36,7 @@ export function detailAdvice(input:unknown, language:string, hasPair:boolean) {
       }
     }
   }
-  const normalize=(s:string)=>s.toLowerCase().replace(/ё/g,"е").replace(/[^\p{L}\p{N}]+/gu," ").trim()
+  const normalize=(s:string)=>s.toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9]+/g," ").trim()
   const seen=new Set([keyTakeaway||"",text(base.now),...strings(a.careRightNow).map(x=>text(row(x).action))].map(normalize))
   const watch:string[]=[]
   for(const item of [base.watch,...strings(a.whatNotToDo)]){
