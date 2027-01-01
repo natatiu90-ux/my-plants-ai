@@ -2,7 +2,7 @@
 type Row=Record<string,unknown>
 const object=(v:unknown):v is Row=>!!v&&typeof v==="object"&&!Array.isArray(v)&&Object.getPrototypeOf(v)===Object.prototype
 const exact=(v:Row,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(v,k))
-const uuid=(v:unknown)=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
+const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const integer=(v:unknown)=>Number.isSafeInteger(v)&&Number(v)>=0
 const one=(...values:string[])=>(v:unknown)=>typeof v==="string"&&values.includes(v)
 const mode=one("initial_add_fast","plant_checkin","recommendation_refresh","initial_or_photo_analysis")
