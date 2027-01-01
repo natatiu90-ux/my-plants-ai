@@ -34,7 +34,8 @@ globalThis.client={from(t){
  .concat([{plant_id:'p',type:'soil_checked',reading:'not_sure'},{plant_id:'p',type:'soil_checked',reading:'dry'}])}
  }}
 }}
-const stubs={'@/lib/supabase/server':'export const createSupabaseAdminClient=()=>globalThis.admin,getUserFromRequest=async req=>({id:req.headers.get("authorization").slice(7)})',
+globalThis.analyticsJobs=[]
+const stubs={'@vercel/functions':'export const waitUntil=job=>globalThis.analyticsJobs.push(job)','@/lib/supabase/server':'export const createSupabaseAdminClient=()=>globalThis.admin,getUserFromRequest=async req=>({id:req.headers.get("authorization").slice(7)})',
  '@supabase/supabase-js':'export const createClient=()=>globalThis.client'}
 registerHooks({resolve(s,c,next){return Object.hasOwn(stubs,s)?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(stubs[s])}:next(s,c)}})
 const api=await import('../app/api/analytics/route.ts')
@@ -99,12 +100,69 @@ test('P1 uncertain provider billing stays distinct from a local rejection',async
  assert.equal(r.ai.outcomes.invalid,1)
  assert.equal(r.ai.outcomes.timeout,2)
 })
+test('P1 slow storage runs after response and does not lose the event',async()=>{
+ const original=storage.upload
+ const before=objects.size
+ let release,started
+ const gate=new Promise(resolve=>{release=resolve})
+ const uploading=new Promise(resolve=>{started=resolve})
+ storage.upload=async(...args)=>{started();await gate;return original(...args)}
+ try{
+   const begin=performance.now()
+   const r=await observe(new Request(url),async a=>{Object.assign(a,{owner:'owner',mode,hit:true});return new Response('ready')})
+   console.log('Response before upload, ms:',Math.round(performance.now()-begin))
+   assert.equal(await r.text(),'ready')
+   assert.equal(globalThis.analyticsJobs.length,1)
+   await uploading
+   assert.equal(objects.size,before)
+ }finally{
+   release()
+   await Promise.all(globalThis.analyticsJobs.splice(0))
+   storage.upload=original
+ }
+ assert.equal(objects.size,before+1)
+})
+test('P1 retries one lost acknowledgement without double counting',async()=>{
+ const original=storage.upload,paths=[]
+ const before=(await run())[1].ai
+ storage.upload=async(...args)=>{
+   paths.push(args[0])
+   const result=await original(...args)
+   if(paths.length===1)throw Error('offline after commit')
+   return result
+ }
+ try{
+   await record({owner:'owner',mode,call:{...call,id:'retry-test'}},200,Date.now())
+ }finally{storage.upload=original}
+ assert.equal(paths.length,2)
+ assert.equal(paths[0],paths[1])
+ const after=(await run())[1].ai
+ assert.equal(after.requests,before.requests+1)
+ assert.equal(after.providerResponses,before.providerResponses+1)
+})
+test('P1 revocation during background retry prevents the second upload',async()=>{
+ await run('POST','temp',{consent:true,version:1})
+ const original=storage.upload,before=objects.size
+ let uploads=0
+ storage.upload=async()=>{
+   uploads++
+   await run('DELETE','temp')
+   throw Error('offline')
+ }
+ try{
+   await observe(new Request(url),async a=>{Object.assign(a,{owner:'temp',mode,call});return new Response('ok')})
+   await Promise.all(globalThis.analyticsJobs.splice(0))
+ }finally{storage.upload=original}
+ assert.equal(uploads,1)
+ assert.equal(objects.size,before-1)
+})
 test('unknown cost, failed storage, opt-out and production exclusion',async()=>{
  await record({owner:'owner',mode,call:{model:'unknown',id:'another',usage:analysisUsage('other',null)}},200,Date.now())
  assert.equal((await run())[1].ai.unknownCost,1)
  offline=true
  const response=await observe(new Request(url),async a=>{Object.assign(a,{owner:'owner',mode,call});return new Response('ok')})
  assert.equal(await response.text(),'ok')
+ await Promise.all(globalThis.analyticsJobs.splice(0))
  offline=false
  assert.deepEqual(await run('DELETE'),[200,{enabled:false}])
  assert.equal(objects.size,0)

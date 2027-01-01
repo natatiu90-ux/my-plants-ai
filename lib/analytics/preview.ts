@@ -1,3 +1,4 @@
+import {waitUntil} from "@vercel/functions"
 import {createCipheriv,createDecipheriv,createHmac,randomBytes,randomUUID} from "node:crypto"
 import {createSupabaseAdminClient} from "@/lib/supabase/server"
 import {validateEvent} from "./contract"
@@ -69,7 +70,14 @@ export async function ledger(owner:string){
     // Match old single-event filenames without persisting the provider identifier.
     const usageKey=usage?digest("ai_usage:"+(providerId||usage.eventId)):undefined
     const receipt:Receipt={format:2,finished,usage,usageKey,unconfirmed}
-    await save(path,receipt)
+    try{
+      await save(path,receipt)
+    }catch{
+      // Retry the same immutable object, even if only the acknowledgement was lost.
+      await new Promise(resolve=>setTimeout(resolve,150))
+      if((await consent())?.actorId!==who.actorId)return
+      await save(path,receipt)
+    }
     if((await consent())?.actorId!==who.actorId)await remove([path])
   }
   async function report(who:Consent){
@@ -162,11 +170,11 @@ export async function observe(request:Request,work:(attempt:Attempt)=>Promise<Re
     return response
   }finally{
     if(enabled()&&a.owner&&a.mode){
-      let timer:ReturnType<typeof setTimeout>|undefined
       try{
-        await Promise.race([record(a,status,start,request.headers.get("x-analytics-flow")).catch(()=>console.warn("analytics_write_failed")),
-          new Promise<void>(resolve=>{timer=setTimeout(resolve,900)})])
-      }finally{clearTimeout(timer)}
+        const job=record(a,status,start,request.headers.get("x-analytics-flow"))
+          .catch(()=>console.warn("analytics_write_failed"))
+        waitUntil(job)
+      }catch{console.warn("analytics_schedule_failed")}
     }
   }
 }
