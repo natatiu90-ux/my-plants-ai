@@ -1342,6 +1342,7 @@ async function analyze(request: Request, attempt: Attempt) {
       maxOutputTokens: maxOutputTokensForRequest
     });
 
+    attempt.providerStarted=true
     const response = await client.responses.create(
       {
         model,

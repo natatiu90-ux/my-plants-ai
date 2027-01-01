@@ -6,8 +6,10 @@ import type {analysisUsage} from "../ai-request-policy"
 export const enabled=()=>process.env.VERCEL_ENV==="preview"&&process.env.VERCEL_GIT_COMMIT_REF==="preview/analytics-p0"
 type Consent={actorId:string;since:string}
 type Usage=ReturnType<typeof analysisUsage>
-export type Attempt={owner?:string;mode?:string;hit?:boolean;pending?:boolean;call?:{id:string;model:string;usage:Usage}}
+export type Attempt={owner?:string;mode?:string;hit?:boolean;pending?:boolean;providerStarted?:boolean;call?:{id:string;model:string;usage:Usage}}
 type Event=NonNullable<ReturnType<typeof validateEvent>>
+type Receipt={format:2;finished:Event;usage?:Event;usageKey?:string;unconfirmed:boolean}
+type Recorded=Event&{unconfirmed?:boolean;legacy?:boolean}
 const bucket="my-plants-preview-ai-v1"
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
@@ -59,16 +61,33 @@ export async function ledger(owner:string){
     await remove([flag])
     for(const f of await list(dir))if(/^[a-f0-9]{64}$/.test(f.split("/").pop()!))await remove(await list(f))
   }
-  async function append(who:Consent,event:Event,identity:string){
-    if(who.actorId!==event.actorId||event.environment!=="preview")throw Error("Scope mismatch")
-    const path=folder(who)+"/"+digest(event.name+":"+identity)
-    await save(path,event)
+  async function append(who:Consent,finished:Event,usage:Event|undefined,providerId:string|undefined,unconfirmed:boolean){
+    for(const event of [finished,usage]){
+      if(event&&(who.actorId!==event.actorId||event.environment!=="preview"))throw Error("Scope mismatch")
+    }
+    const path=folder(who)+"/"+digest("analysis_finished:"+finished.eventId)
+    // Match old single-event filenames without persisting the provider identifier.
+    const usageKey=usage?digest("ai_usage:"+(providerId||usage.eventId)):undefined
+    const receipt:Receipt={format:2,finished,usage,usageKey,unconfirmed}
+    await save(path,receipt)
     if((await consent())?.actorId!==who.actorId)await remove([path])
   }
   async function report(who:Consent){
     const paths=await list(folder(who))
-    const rows:Event[]=[]
-    for(let i=0;i<paths.length;i+=6)rows.push(...await Promise.all(paths.slice(i,i+6).map(p=>read<Event>(p))))
+    const rows:Recorded[]=[]
+    const costs=new Map<string,Event>()
+    for(let i=0;i<paths.length;i+=6){
+      const batch=await Promise.all(paths.slice(i,i+6).map(async path=>({path,value:await read<Event|Receipt>(path)})))
+      for(const {path,value} of batch){
+        if("format" in value){
+          rows.push({...value.finished,unconfirmed:value.unconfirmed})
+          if(value.usage&&value.usageKey)costs.set(value.usageKey,value.usage)
+        }else if(value.name==="ai_usage"){
+          costs.set(path.split("/").pop()!,{...value})
+        }else rows.push({...value,legacy:true})
+      }
+    }
+    for(const cost of Array.from(costs.values()))rows.push(cost)
     if((await consent())?.actorId!==who.actorId)throw Error("Consent changed")
     const modes=Array.from(new Set(rows.map(e=>String(e.props.mode))))
     return {...summarize(rows),byMode:Object.fromEntries(modes.map(mode=>[mode,summarize(rows.filter(e=>e.props.mode===mode))]))}
@@ -76,13 +95,19 @@ export async function ledger(owner:string){
   return {consent,enable,revoke,append,report}
 }
 
-export function summarize(rows:Event[]){
+export function summarize(rows:Recorded[]){
+  let unconfirmedCalls=0,legacyUnverified=0
+  const outcomes:Record<string,number>={ok:0,invalid:0,timeout:0,rate_limit:0,error:0,cancelled:0,pending:0}
   let pending=0,requests=0,success=0,hits=0,calls=0,unknown=0,units=0,input=0,output=0,cachedInput=0
   const times:number[]=[]
   for(const e of rows){
     const p=e.props
     if(e.name==="analysis_finished"){
       requests++
+      const outcome=String(p.outcome)
+      if(Object.prototype.hasOwnProperty.call(outcomes,outcome))outcomes[outcome]++
+      if(e.unconfirmed)unconfirmedCalls++
+      if(e.legacy&&!p.cacheHit&&p.outcome!=="pending")legacyUnverified++
       if(p.outcome==="ok")success++
       if(p.outcome==="pending")pending++
       if(p.cacheHit)hits++
@@ -97,7 +122,8 @@ export function summarize(rows:Event[]){
     }
   }
   times.sort((a,b)=>a-b)
-  return {requests,success,pending,unsuccessful:requests-success-pending,cacheHits:hits,providerResponses:calls,unknownCost:unknown,
+  const estimatedTotalUsd=unknown||unconfirmedCalls||legacyUnverified?null:units/1e8
+  return {requests,success,pending,outcomes,unconfirmedCalls,legacyUnverified,estimatedTotalUsd,unsuccessful:requests-success-pending,cacheHits:hits,providerResponses:calls,unknownCost:unknown,
     knownCostUsd:unknown&&unknown===calls?null:units/1e8,knownInputTokens:input,knownOutputTokens:output,
     knownCachedInputTokens:cachedInput,p95Ms:times[Math.ceil(times.length*.95)-1]??null}
 }
@@ -108,22 +134,23 @@ export async function record(a:Attempt,status:number,start:number,flow?:string|n
   const store=await ledger(a.owner),who=await store.consent()
   if(!who||Date.parse(who.since)>start)return
   const flowId=flow&&uuid.test(flow)?flow:randomUUID()
-  const emit=async(name:string,props:Record<string,unknown>,identity?:string)=>{
+  const build=(name:string,props:Record<string,unknown>)=>{
     const event=validateEvent({name,eventId:randomUUID(),at,platform:"web",flowId,props},
       {origin:"server",environment:"preview",actorId:who.actorId,consent:true,qa:false})
     if(!event)throw Error("Invalid event")
-    await store.append(who,event,identity||event.eventId)
+    return event
   }
   const mode=a.mode
   const outcome=a.pending?"pending":status===200?"ok":status===504?"timeout":status===429?"rate_limit":status===400||status===422?"invalid":"error"
-  const jobs=[emit("analysis_finished",{mode,durationMs,outcome,cacheHit:!!a.hit})]
+  const finished=build("analysis_finished",{mode,durationMs,outcome,cacheHit:!!a.hit})
+  let cost:Event|undefined
   if(a.call&&!a.hit){
-    const {id,model,usage}=a.call
+    const {model,usage}=a.call
     const {inputTokens,outputTokens,cachedInputTokens,estimatedCostUsd}=usage
-    jobs.push(emit("ai_usage",{mode,model:/^gpt-6\.1-terra(?:$|-)/.test(model)?"gpt-6.1-terra":"other",
-      inputTokens,outputTokens,cachedInputTokens:inputTokens===null?null:cachedInputTokens,estimatedCostUsd},id))
+    cost=build("ai_usage",{mode,model:/^gpt-6\.1-terra(?:$|-)/.test(model)?"gpt-6.1-terra":"other",
+      inputTokens,outputTokens,cachedInputTokens:inputTokens===null?null:cachedInputTokens,estimatedCostUsd})
   }
-  await Promise.all(jobs)
+  await store.append(who,finished,cost,a.call?.id,!!a.providerStarted&&!a.hit&&!cost)
 }
 
 export async function observe(request:Request,work:(attempt:Attempt)=>Promise<Response>){

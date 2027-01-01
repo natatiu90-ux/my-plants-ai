@@ -80,6 +80,25 @@ test('actual response counted once even on parser failure, cache hit, pending an
  assert.deepEqual(await run('GET','other'),[200,{enabled:false}])
  assert.ok([...objects].every(([p,b])=>!p.includes('owner')&&!b.includes('private-response')&&!b.includes('actorId')))
 })
+test('P1 a paid response and the outcome share a single storage write',async()=>{
+ const before=objects.size
+ await record({owner:'owner',mode,call:{...call,id:'paid-even-if-invalid'}},502,Date.now())
+ assert.equal(objects.size-before,1)
+ const [,r]=await run()
+ assert.equal(r.ai.knownCostUsd,0.00262)
+ assert.equal(r.ai.providerResponses,2)
+})
+test('P1 uncertain provider billing stays distinct from a local rejection',async()=>{
+ const before=(await run())[1].ai
+ await record({owner:'owner',mode,providerStarted:true},504,Date.now())
+ await record({owner:'owner',mode},400,Date.now())
+ const [,r]=await run()
+ assert.equal(r.ai.unconfirmedCalls,1)
+ assert.equal(r.ai.estimatedTotalUsd,null)
+ assert.equal(r.ai.knownCostUsd,before.knownCostUsd)
+ assert.equal(r.ai.outcomes.invalid,1)
+ assert.equal(r.ai.outcomes.timeout,2)
+})
 test('unknown cost, failed storage, opt-out and production exclusion',async()=>{
  await record({owner:'owner',mode,call:{model:'unknown',id:'another',usage:analysisUsage('other',null)}},200,Date.now())
  assert.equal((await run())[1].ai.unknownCost,1)
