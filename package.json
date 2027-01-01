@@ -7,7 +7,7 @@
     "build": "next build",
     "lint": "next lint",
     "test:logic": "node --import ./tests/register-hooks.mjs --test lib/*.test.ts tests/care-logic-regression.test.mjs",
-    "prebuild": "if [ \"$VERCEL_ENV\" = production ] || [ \"$VERCEL_ENV\" = preview ]; then node --import ./tests/register-hooks.mjs --test tests/mobile-read.test.mjs tests/preview-memory.test.mjs tests/care-logic-regression.test.mjs tests/recommendation-evidence.test.mjs; fi"
+    "prebuild": "if [ \"$VERCEL_ENV\" = production ] || [ \"$VERCEL_ENV\" = preview ]; then node --import ./tests/register-hooks.mjs --test tests/analytics-contract.test.mjs tests/mobile-read.test.mjs tests/preview-memory.test.mjs tests/care-logic-regression.test.mjs tests/recommendation-evidence.test.mjs; fi"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.2",
