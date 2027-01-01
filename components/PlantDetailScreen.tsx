@@ -1,4 +1,5 @@
 "use client";
+import { flow, track } from "@/lib/analytics/client";
 
 import { contextV4 } from "@/lib/preview-memory";
 import { careEvidence, visualEvidence } from "@/lib/recommendation-evidence";
@@ -435,7 +436,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t } = useI18n();
-  const { addMilestone, addPlantPhotos, completePhotoFollowUp, completeSoilCheck, deletePlant, ensureFullPhotoUrl, getAllPlantFollowUps, getCoverPhoto, getCurrentRecommendationRevision, getLatestCompletedFollowUp, getPlant, getPlantAnalysis, getPlantAnalyses, getPlantCareEvents, getPlantHypothesisResolutions, getPlantMilestones, getPlantPhotos, homes, recordSoilChecked, resolvePlantHypothesis, rooms, saveBaselineHistory, savePlantAnalysis, saveRecommendationRevision, secondaryDataReady, secondaryDataStatus, secondaryLoadState, updateRoom, waterPlant } =
+  const { userId, addMilestone, addPlantPhotos, completePhotoFollowUp, completeSoilCheck, deletePlant, ensureFullPhotoUrl, getAllPlantFollowUps, getCoverPhoto, getCurrentRecommendationRevision, getLatestCompletedFollowUp, getPlant, getPlantAnalysis, getPlantAnalyses, getPlantCareEvents, getPlantHypothesisResolutions, getPlantMilestones, getPlantPhotos, homes, recordSoilChecked, resolvePlantHypothesis, rooms, saveBaselineHistory, savePlantAnalysis, saveRecommendationRevision, secondaryDataReady, secondaryDataStatus, secondaryLoadState, updateRoom, waterPlant } =
     usePlantStore();
   const { locale } = useI18n();
   const { plant, resolutions: hypothesisResolutions } = useMemo(
@@ -810,6 +811,7 @@ export function PlantDetailScreen({ plantId }: { plantId: string }) {
 
   const openTask = (task:FeedTask | "remind" | null) => {
     if (!task || isCompletingAction) return;
+    if(task!=="remind")track(userId,"task_opened",flow(userId),{task});
     if (task === "check_soil") setSheet("check_soil");
     else if (task === "add_photo") setSheet("add_photo");
     else if (task === "review") document.getElementById("care-advice")?.scrollIntoView({block:"start"});

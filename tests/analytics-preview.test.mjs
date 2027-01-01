@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {randomUUID} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {analysisUsage} from '../lib/ai-request-policy.ts'
@@ -25,8 +26,8 @@ globalThis.admin={storage:{getBucket:async b=>{
  return {data:{public:offline}}
 },from:()=>storage}}
 globalThis.client={from(t){
- return {select(){return this},eq(k,v){assert.equal(k,'user_id');assert.equal(v,'owner');return this},
- gte(k,v){assert.equal(k,'created_at');assert.ok(Date.parse(v));return this},order(){return this},
+ return {select(){return this},eq(k,v){if(k==='id')return this;assert.equal(k,'user_id');assert.equal(v,'owner');return this},
+ maybeSingle(){return {data:{id:globalThis.savedPlant}}},gte(k,v){assert.equal(k,'created_at');assert.ok(Date.parse(v));return this},order(){return this},
  range(){
  reads++
  return {data:t==='plants'?[{id:'p'}]:t==='plant_analyses'?[{plant_id:'p',mode:'plant_checkin'}]:
@@ -155,6 +156,55 @@ test('P1 revocation during background retry prevents the second upload',async()=
  }finally{storage.upload=original}
  assert.equal(uploads,1)
  assert.equal(objects.size,before-1)
+})
+test('P2 client consent, no forged server outcomes, explicit PostHog opt-in and ordered funnel',async()=>{
+ const events=await import('../app/api/analytics/events/route.ts')
+ const orig=globalThis.fetch,delivered=[]
+ const flowId=randomUUID()
+ const send=async(name,props,savedId)=>{
+   const body={name,props,platform:'web',flowId,eventId:randomUUID(),at:new Date().toISOString(),savedId}
+   return (await events.POST(new Request(url,{method:'POST',headers:{authorization:'Bearer owner'},body:JSON.stringify(body)}))).status
+ }
+ globalThis.fetch=async (target,init)=>{
+   delivered.push({target,body:JSON.parse(init.body)})
+   return new Response('ok')
+ }
+ try{
+   assert.equal(await send('add_started',{}),403)
+   await run('DELETE')
+   const opt=posthog=>run('POST','owner',{version:2,consent:true,posthog})
+   assert.equal((await opt(true))[0],409)
+   process.env.POSTHOG_PREVIEW_REGION='eu'
+   process.env.POSTHOG_PREVIEW_PROJECT_TOKEN='phc_offline'
+   assert.equal((await opt(false))[0],200)
+   assert.equal(await send('add_started',{}),204)
+   assert.equal(delivered.length,0)
+   await run('DELETE')
+   await opt(true)
+   assert.equal(await send('analysis_finished',{mode,durationMs:3,cacheHit:false,outcome:'ok'}),400)
+   assert.equal(await send('add_started',{email:'private'}),400)
+   assert.equal(await send('add_started',{}),204)
+   assert.equal(await send('photos_selected',{source:'gallery',count:1}),204)
+   for(let i=0;i<2;i++)assert.equal(await send('analysis_requested',{mode}),204)
+   assert.equal(await send('analysis_viewed',{mode}),204)
+   globalThis.savedPlant=randomUUID()
+   assert.equal(await send('plant_saved',{method:'ai'},randomUUID()),404)
+   assert.equal(await send('plant_saved',{method:'ai'},globalThis.savedPlant),204)
+   assert.deepEqual((await run())[1].ai.product.steps,[1,1,1,1,1])
+   assert.equal(delivered.length,6)
+   assert.equal(delivered[0].target,'https://eu.i.posthog.com/i/v0/e/')
+   assert.equal(delivered[0].body.properties.$process_person_profile,false)
+   assert.ok(!JSON.stringify(delivered).includes(globalThis.savedPlant))
+   process.env.POSTHOG_PREVIEW_REGION='us'
+   await send('add_started',{})
+   assert.equal(delivered.length,6)
+ }finally{
+   globalThis.fetch=orig
+   delete process.env.POSTHOG_PREVIEW_REGION
+   delete process.env.POSTHOG_PREVIEW_PROJECT_TOKEN
+   await run('DELETE')
+   await run('POST','owner',{consent:true,version:1})
+ }
 })
 test('unknown cost, failed storage, opt-out and production exclusion',async()=>{
  await record({owner:'owner',mode,call:{model:'unknown',id:'another',usage:analysisUsage('other',null)}},200,Date.now())

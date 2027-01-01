@@ -1,4 +1,5 @@
 "use client";
+import { track } from "@/lib/analytics/client";
 
 import { useEffect, useMemo, useState } from "react";
 import { Leaf, Sprout, X } from "lucide-react";
@@ -167,6 +168,11 @@ export function HomeScreen() {
   }, [day, scopedPlants, secondaryDataReady, getPlantAnalysis, getPlantMilestones, getAllPlantFollowUps, getPlantHypothesisResolutions]);
   const plants = scopedPlants;
   const isReady = status === "ready";
+  useEffect(()=>{
+    if(!isReady||!userId)return
+    const frame=requestAnimationFrame(()=>track(userId,"home_viewed",null))
+    return ()=>cancelAnimationFrame(frame)
+  },[isReady,userId])
   useEffect(() => {
     if (isReady && userId && hasUnfinishedAddPlantDraft(userId)) {
       setIsAddOpen(true);

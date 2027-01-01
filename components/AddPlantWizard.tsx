@@ -1,4 +1,5 @@
 "use client";
+import { flow, track } from "@/lib/analytics/client";
 
 import { requestPlantAnalysis } from "@/lib/plant-analysis-client";
 
@@ -368,6 +369,19 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
   const nicknameInputRef = useRef<HTMLInputElement>(null);
   const generatedNicknameRef = useRef<string | null>(null);
+  const trackingFlow=useRef<string|null>(null)
+  useEffect(()=>{
+    if(!userId||trackingFlow.current)return
+    trackingFlow.current=flow(userId)
+    if(trackingFlow.current)track(userId,"add_started",trackingFlow.current)
+  },[userId])
+  const trackedResult=useRef<PlantAnalysis|null>(null)
+  useEffect(()=>{
+    if(step==="confirm"&&analysis&&analysis!==trackedResult.current&&trackingFlow.current){
+      trackedResult.current=analysis
+      track(userId,"analysis_viewed",trackingFlow.current,{mode:INITIAL_ADD_FAST_ANALYSIS_MODE})
+    }
+  },[analysis,step,userId])
   const analysisAbortRef = useRef<AbortController | null>(null);
   const latestDraftRef = useRef<AddPlantDraft | null>(null);
   const activeAnalysisRequestIdRef = useRef<string | null>(null);
@@ -1000,7 +1014,8 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
           selectedPhotos: selectedPhotos.length,
           note: "fetch duration includes upload, server analysis wait, and response headers"
         });
-        const response = await requestPlantAnalysis(formData, abortController.signal);
+        track(userId,"analysis_requested",trackingFlow.current,{mode:INITIAL_ADD_FAST_ANALYSIS_MODE})
+        const response = await requestPlantAnalysis(formData, abortController.signal,trackingFlow.current);
         endAddPlantPerformanceStage(uploadToken, {
           httpStatus: response.status
         });
@@ -1243,6 +1258,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
         onAddMore={() => setStep("pick_more")}
         onCancel={cancelAddPlant}
         onSave={(photos) => {
+          track(userId,"photos_selected",trackingFlow.current,{count:photos.length,source:new Set(photos.map(p=>p.source)).size>1?"mixed":photos[0]?.source})
           setSelectedPhotos(photos);
           setStep("analysis");
         }}
@@ -1534,6 +1550,7 @@ export function AddPlantWizard({ onClose }: { onClose: () => void }) {
       });
       persistenceToken = null;
       savedPlantId = plantId;
+      track(userId,"plant_saved",trackingFlow.current,{method:analysis?"ai":"manual"},plantId)
       discardedDraftRef.current = true;
       if (userId) clearAddPlantDraft(userId);
       try { rememberAddPlantLocation({ homeId, roomId }); } catch { console.warn("location_preference_not_saved"); }

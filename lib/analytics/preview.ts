@@ -1,3 +1,4 @@
+import {forward,funnel} from "./product"
 import {waitUntil} from "@vercel/functions"
 import {createCipheriv,createDecipheriv,createHmac,randomBytes,randomUUID} from "node:crypto"
 import {createSupabaseAdminClient} from "@/lib/supabase/server"
@@ -5,7 +6,7 @@ import {validateEvent} from "./contract"
 import type {analysisUsage} from "../ai-request-policy"
 
 export const enabled=()=>process.env.VERCEL_ENV==="preview"&&process.env.VERCEL_GIT_COMMIT_REF==="preview/analytics-p0"
-type Consent={actorId:string;since:string}
+type Consent={actorId:string;since:string;product?:boolean;destination?:string}
 type Usage=ReturnType<typeof analysisUsage>
 export type Attempt={owner?:string;mode?:string;hit?:boolean;pending?:boolean;providerStarted?:boolean;call?:{id:string;model:string;usage:Usage}}
 type Event=NonNullable<ReturnType<typeof validateEvent>>
@@ -51,8 +52,8 @@ export async function ledger(owner:string){
   const flag=dir+"/consent"
   const consent=async()=> (await list(dir)).includes(flag)?read<Consent>(flag):null
   const folder=(who:Consent)=>dir+"/"+digest(who.actorId)
-  async function enable(){
-    if(!await consent())await save(flag,{actorId:randomUUID(),since:new Date().toISOString()})
+  async function enable(product=false,destination?:string){
+    if(!await consent())await save(flag,{actorId:randomUUID(),since:new Date().toISOString(),product,destination})
     return consent()
   }
   async function remove(paths:string[]){
@@ -66,7 +67,7 @@ export async function ledger(owner:string){
     for(const event of [finished,usage]){
       if(event&&(who.actorId!==event.actorId||event.environment!=="preview"))throw Error("Scope mismatch")
     }
-    const path=folder(who)+"/"+digest("analysis_finished:"+finished.eventId)
+    const path=folder(who)+"/"+digest(finished.name+":"+finished.eventId)
     // Match old single-event filenames without persisting the provider identifier.
     const usageKey=usage?digest("ai_usage:"+(providerId||usage.eventId)):undefined
     const receipt:Receipt={format:2,finished,usage,usageKey,unconfirmed}
@@ -78,7 +79,8 @@ export async function ledger(owner:string){
       if((await consent())?.actorId!==who.actorId)return
       await save(path,receipt)
     }
-    if((await consent())?.actorId!==who.actorId)await remove([path])
+    if((await consent())?.actorId!==who.actorId){await remove([path]);return}
+    if(who.product&&who.destination)await forward(finished,who.destination).catch(()=>console.warn("analytics_export_failed"))
   }
   async function report(who:Consent){
     const paths=await list(folder(who))
@@ -97,8 +99,8 @@ export async function ledger(owner:string){
     }
     for(const cost of Array.from(costs.values()))rows.push(cost)
     if((await consent())?.actorId!==who.actorId)throw Error("Consent changed")
-    const modes=Array.from(new Set(rows.map(e=>String(e.props.mode))))
-    return {...summarize(rows),byMode:Object.fromEntries(modes.map(mode=>[mode,summarize(rows.filter(e=>e.props.mode===mode))]))}
+    const modes=Array.from(new Set(rows.filter(e=>e.name==="analysis_finished"||e.name==="ai_usage").map(e=>String(e.props.mode))))
+    return {...summarize(rows),product:funnel(rows),byMode:Object.fromEntries(modes.map(mode=>[mode,summarize(rows.filter(e=>e.props.mode===mode))]))}
   }
   return {consent,enable,revoke,append,report}
 }

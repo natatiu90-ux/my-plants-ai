@@ -1,3 +1,4 @@
+import {destination} from "@/lib/analytics/product"
 import {createClient} from "@supabase/supabase-js"
 import {getUserFromRequest} from "@/lib/supabase/server"
 import {enabled,ledger} from "@/lib/analytics/preview"
@@ -49,15 +50,21 @@ async function handle(req:Request){
     }
     if(req.method==="POST"){
       const body=await req.json().catch(()=>null)
-      if(body?.consent!==true||body?.version!==1||Object.keys(body).length!==2)return reply({error:"explicit_consent_required"},400)
-      const who=await store.enable()
+      const product=body?.version===2&&typeof body.posthog==="boolean"&&Object.keys(body).length===3
+      if(body?.consent!==true||(!product&&(body?.version!==1||Object.keys(body).length!==2)))return reply({error:"explicit_consent_required"},400)
+      const target=product&&body.posthog?destination():null
+      if(product&&body.posthog&&!target)return reply({error:"unconfigured"},409)
+      const who=await store.enable(product,target?.id)
+      if(who&&(!!who.product!==product||who.destination!==target?.id))return reply({error:"consent_conflict"},409)
       if(!who)throw Error("Unavailable")
       return reply({enabled:true,since:who.since})
     }
     const who=await store.consent()
-    if(!who)return reply({enabled:false})
+    const region=destination()?.region
+    if(!who)return reply({enabled:false,region})
     const [ai,care]=await Promise.all([store.report(who),activity(user.id,token,who.since)])
-    return reply({enabled:true,environment:"preview",since:who.since,ai,care})
+    if((await store.consent())?.actorId!==who.actorId)return reply({enabled:false,region})
+    return reply({enabled:true,product:!!who.product,region,exporting:!!who.destination&&who.destination===destination()?.id,environment:"preview",since:who.since,ai,care})
   }catch{return reply({error:"unavailable"},503)}
 }
 export {handle as GET,handle as POST,handle as DELETE}
