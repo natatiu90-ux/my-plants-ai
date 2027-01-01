@@ -5,6 +5,9 @@ import {registerHooks} from 'node:module'
 import {analysisUsage} from '../lib/ai-request-policy.ts'
 process.env.VERCEL_ENV='preview'
 process.env.VERCEL_GIT_COMMIT_REF='preview/analytics-p0'
+// Always start offline, even when Vercel injects Preview credentials.
+delete process.env.POSTHOG_PREVIEW_REGION
+delete process.env.POSTHOG_PREVIEW_PROJECT_TOKEN
 process.env.SUPABASE_SERVICE_ROLE_KEY='offline'
 const objects=new Map()
 let offline=false,reads=0
