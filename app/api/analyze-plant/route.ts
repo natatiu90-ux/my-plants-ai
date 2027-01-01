@@ -1,3 +1,4 @@
+import { adviceFields } from "@/lib/detail-advice";
 import {memoryEnabled,signTurn} from "@/lib/preview-memory-server";
 import {promptV4,validatedTurn} from "@/lib/preview-prompt";
 import OpenAI from "openai";
@@ -1088,7 +1089,7 @@ export async function POST(request: Request) {
   if (!admission) return diagnosticResponse("Analysis temporarily unavailable.", 503, undefined, "request_guard", trace);
   if (admission.kind === "cached") {
     console.info("plant_ai_cache_hit", { analysisMode });
-    return NextResponse.json({ ...admission.result, trace, cached: true });
+    return NextResponse.json({ ...admission.result, ...adviceFields(admission.result, locale, photoSources, files.length), trace, cached: true });
   }
   if (admission.kind === "pending") {
     console.info("plant_ai_wait", { analysisMode });
@@ -1411,7 +1412,7 @@ export async function POST(request: Request) {
     const result = { ok: true, analysis: speciesAwareAnalysis, model: response.model ?? model, usage };
     await finishAnalysisRequest(user.id, requestKey, result, admission.slot).catch(() => console.warn("ai_request_guard_finish_failed"));
     requestSucceeded = true;
-    return NextResponse.json({ ...result, trace, ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {}) });
+    return NextResponse.json({ ...result, ...adviceFields(result, locale, photoSources, files.length), trace, ...(process.env.NODE_ENV !== "production" ? { diagnostics } : {}) });
   } catch (error) {
     const originalError = sanitizeError(error);
     const status = typeof error === "object" && error && "status" in error ? (error as { status?: unknown }).status : undefined;

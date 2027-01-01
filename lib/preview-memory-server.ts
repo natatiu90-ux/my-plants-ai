@@ -7,11 +7,11 @@ const production=()=>process.env.VERCEL_ENV==="production"
 const day=86400000
 export function memoryEnabled(){
   if(production())return true
-  return process.env.VERCEL_ENV==="preview" && process.env.VERCEL_GIT_COMMIT_REF==="preview/deepseek-comparison"
+  return process.env.VERCEL_ENV==="preview" && ["preview/deepseek-comparison","preview/shared-detail-advice"].includes(process.env.VERCEL_GIT_COMMIT_REF ?? "")
 }
 function derive(owner:string,use:string){
   if(!memoryEnabled()||!owner)throw Error("memory disabled")
-  return createHmac("sha256",process.env.SUPABASE_SERVICE_ROLE_KEY!).update(JSON.stringify([production()?"production-memory-v4":"memory-v4",owner,use])).digest()
+  return createHmac("sha256",process.env.SUPABASE_SERVICE_ROLE_KEY!).update(JSON.stringify([production()?"production-memory-v4":process.env.VERCEL_GIT_COMMIT_REF==="preview/shared-detail-advice"?"advice-preview-v4":"memory-v4",owner,use])).digest()
 }
 function canonical(value:unknown):string{
   if(Array.isArray(value))return "["+value.map(canonical).join(",")+"]"
