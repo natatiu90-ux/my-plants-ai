@@ -32,7 +32,7 @@ export async function source(db:ReturnType<typeof reader>,owner:string,id?:strin
     const belongs=(r:{plant_id:string})=>r.plant_id===plant.id
     const room=rooms.find(x=>x.id===plant.roomId),home=homes.find(x=>x.id===plant.homeId)
     return {plant,zone:(home as {timezone?:string}|undefined)?.timezone||settings.data?.timezone||"UTC",room:room&&map.mapRoom(room),home:home&&map.mapHome(home),revision:0,receipts:{},
-      photos:photos.filter(belongs).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)).map(r=>({id:r.id,path:r.storage_path})),
+      photos:photos.filter(belongs).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)).map(r=>({id:r.id,path:r.storage_path,type:r.photo_type??undefined,at:r.created_at??undefined})),
       analyses:analyses.filter(belongs).map(map.mapAnalysis),milestones:milestones.filter(belongs).map(map.mapMilestone),
       followUps:followUps.filter(belongs).map(map.mapPlantFollowUp),resolutions:resolutions.filter(belongs).map(map.mapHypothesisResolution),
       events:events.filter(belongs).map(map.mapCareEvent).map(e=>({type:e.type,date:e.createdAt,result:e.type==="soil_checked"?e.metadata?.result:undefined}))}

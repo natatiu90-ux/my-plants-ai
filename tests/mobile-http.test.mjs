@@ -26,7 +26,7 @@ const db={storage:{getBucket:async()=>({data:{public:false}}),from:()=>store},fr
  if(table==='homes')return {data:[{id:homeId,name:'Дом'}]}
  const plant={id,home_name:'Марта',species_name:'Croton',status:'healthy',next_action:'check_soil',care_schedule_status:'active'}
  if(table==='plants')return {data:filters.id&&filters.id!==id?[]:[plant]}
- if(table==='plant_photos')return {data:[{id:'p',plant_id:id,storage_path:owner+'/'+id+'/p.jpg',is_cover:true}]}
+ if(table==='plant_photos')return {data:[{id:'p',plant_id:id,storage_path:owner+'/'+id+'/p.jpg',is_cover:true,photo_type:'overview',created_at:'2026-07-14T12:00:00Z'}]}
  return {data:[]}
  }}
 }}
@@ -59,6 +59,12 @@ const stubs={
 }
 registerHooks({resolve(s,c,next){return Object.hasOwn(stubs,s)?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(stubs[s])}:next(s,c)}})
 const api=await import('../app/api/v1/[...path]/route.ts')
+test("P1 original gallery retains capture metadata",async()=>{
+ const [status,g]=await run("plants/"+id+"/photos")
+ assert.equal(status,200)
+ assert.equal(g.photos[0].type,"overview")
+ assert.equal(g.photos[0].at,"2026-07-14T12:00:00Z")
+})
 async function run(path,body,auth=true){
  const headers=auth?{authorization:'Bearer offline'}:{}
  const method=body?'POST':'GET'

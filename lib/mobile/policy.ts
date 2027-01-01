@@ -8,8 +8,24 @@ const age=(day:string,iso:string)=>Math.round((Date.parse(day)-Date.parse(iso.sl
 export function soilView(s:State,day:string){
   const events=s.events.filter(e=>e.type==="watered"||e.type==="soil_checked").map(e=>({
     type:e.type==="watered"?"watered" as const:"soil_checked" as const,id:"",plantId:s.plant.id,createdAt:e.date}))
-  const result=currentSoil(s.plant,events,s.resolutions)
+  // Events are newest first for ties. A backdated entry must not hide a later day.
+  const latest=(type:string)=>s.events.filter(e=>e.type===type&&e.date.slice(0,10)<=day)
+    .sort((a,b)=>b.date.slice(0,10).localeCompare(a.date.slice(0,10)))[0]
+  const watered=latest("watered")?.date.slice(0,10)
+  const reading=latest("soil_checked")
+  const snapshot={...s.plant}
+  if(watered&&watered>(snapshot.lastWateredAt??""))snapshot.lastWateredAt=watered
+  const checked=snapshot.lastSoilCheckedAt
+  const fromLog=reading&&(!checked||reading.date.slice(0,10)>=checked)
+  const lastSoilCheck=fromLog&&reading.result?{date:reading.date.slice(0,10),result:reading.result}:
+    checked?{date:checked,result:snapshot.lastSoilResult}:reading??null
+  if(fromLog&&reading.result&&reading.result!==snapshot.lastSoilResult){
+    snapshot.lastSoilResult=undefined
+    snapshot.lastSoilCheckedAt=undefined
+  }
+  const result=currentSoil(snapshot,events,s.resolutions)
   const plant={...result.plant!}
+  const adviceCurrent=plant.lastSoilCheckedAt===day&&Boolean(plant.lastSoilResult)
   const known=plant.lastSoilCheckedAt===day&&plant.lastSoilResult&&plant.lastSoilResult!=="not_sure"
   const resolutions=result.resolutions.filter(r=>r.hypothesis!=="soil_condition"||
     (known&&r.userResult===plant.lastSoilResult))
@@ -20,7 +36,7 @@ export function soilView(s:State,day:string){
   if(plant.nextAction==="water"&&(!known||plant.lastSoilResult!=="dry"||plant.lastWateredAt===day)){
     plant.nextAction=plant.lastWateredAt===day?null:"check_soil"
   }
-  return {plant,resolutions}
+  return {plant,resolutions,lastSoilCheck,adviceCurrent}
 }
 
 export function evidence(s:State,now:Date){

@@ -47,7 +47,7 @@ function evaluate(s:State,instant:Date){
   const m=s.memory
   const projected=m&&m.at<=+instant?{...m,at:+calendar(new Date(m.at),s.zone),answeredAt:m.answeredAt?+calendar(new Date(m.answeredAt),s.zone):undefined}:undefined
   const analysis=recent&&projectMemory(recent,projected,now.getTime())
-  const {plant,resolutions}=soilView(s,toDateKey(now))
+  const {plant,resolutions,lastSoilCheck,adviceCurrent}=soilView(s,toDateKey(now))
   const row=homeRow({...s,plant,resolutions,followUps,analysis},now)
   const reevaluate=phase==="uncertain"||phase==="archived"||(!recent&&s.analyses.length>0&&phase==="none"&&freshness==="history")
   if(reevaluate&&row.health.status!=="action_needed"&&row.health.status!=="needs_attention"){
@@ -58,17 +58,17 @@ function evaluate(s:State,instant:Date){
     if(row.priority===3)row.priority=2
     if(row.tasks.length===1)row.orderDate=toDateKey(now)
   }
-  return {analysis,followUps,now,row,phase,freshness,plant,resolutions}
+  return {analysis,followUps,now,row,phase,freshness,plant,resolutions,lastSoilCheck,adviceCurrent}
 }
 export function detail(s:State,instant:Date){
-  const {analysis,row,followUps,now,phase,freshness,plant:p,resolutions}=evaluate(s,instant)
+  const {analysis,row,followUps,now,phase,freshness,plant:p,resolutions,lastSoilCheck,adviceCurrent}=evaluate(s,instant)
   const selection=selectPlantDetailAnalysisContext({...s,plant:p,followUps,now,secondaryDataReady:true,hypothesisResolutions:resolutions})
   const care=analysis&&conversationV4(analysis,"ru",now)
   const card={id:p.id,name:plantDisplayName(p,"Растение"),species:p.speciesName,homeId:p.homeId,
     coverId:s.photos[0]?.id??null,revision:s.revision,status:row.health.status,reason:row.health.reason,
     tasks:row.tasks,primaryAction:detailAction(row),nextPhoto:row.tasks.includes("add_photo")&&(!row.photo||row.photo.dueAt>toDateKey(now)||phase==="archived")?toDateKey(now):row.photo?.dueAt??null,nextSoil:p.nextCheckAt??null,
     recoveryPhase:phase,recoveryActive:phase!=="archived"&&(hasActiveRecoveryFollowUp(followUps)||selection.recoveryContext)}
-  return {card,lastSoilCheck:s.plant.lastSoilCheckedAt?{date:s.plant.lastSoilCheckedAt,result:s.plant.lastSoilResult}:s.events.find(e=>e.type==="soil_checked")??null,soilAdvice:s.plant.lastSoilCheckedAt===toDateKey(now)?s.advice:null,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult??null,
+  return {card,lastSoilCheck,soilAdvice:adviceCurrent?s.advice??null:null,room:s.room?.name,position:p.positionInRoom,watered:p.lastWateredAt,soil:p.lastSoilResult??null,
     checked:p.lastSoilCheckedAt,freshness,summary:analysis?.summary??null,care:care??null,events:s.events.slice(0,20)}
 }
 export function feed(states:State[],now:Date){
@@ -81,13 +81,13 @@ export type Action={kind:"soil-check";soil:SoilCheckResult}|{kind:"water"}|{kind
   {kind:"check-ins";analysis:PlantAnalysisRecord;turn?:Turn;photo?:State["photos"][number]}
 export function transition(input:State,action:Action,id:string,instant:Date,weather?:HomeWeatherContext):State{
   const s=structuredClone(input),p=s.plant,stamp=instant.toISOString(),at=instant.getTime()
-  const {row,followUps,now,phase,analysis,resolutions}=evaluate(s,instant)
+  const {row,followUps,now,phase,analysis,resolutions,plant:effective}=evaluate(s,instant)
   const day=toDateKey(now)
   const base={plantId:p.id,id,createdAt:stamp}
   if(action.kind==="soil-check"){
     const result=action.soil
-    const plan=calculateSoilCheckCareResolution(p,result,s.milestones,resolutions,{room:s.room,weather,now})
-    if(p.lastWateredAt===day&&plan.nextAction==="water")throw new Conflict("already_watered")
+    const plan=calculateSoilCheckCareResolution(effective,result,s.milestones,resolutions,{room:s.room,weather,now})
+    if(effective.lastWateredAt===day&&plan.nextAction==="water")throw new Conflict("already_watered")
     s.advice=plan.message
     p.lastSoilCheckedAt=day
     p.lastSoilResult=result
@@ -102,7 +102,7 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     s.milestones.unshift({...base,type:"soil_checked",eventDate:day})
     s.events.unshift({type:"soil_checked",date:day,result})
   }else if(action.kind==="water"){
-    if(!row.tasks.includes("water")||p.lastSoilResult!=="dry"||p.lastSoilCheckedAt!==day||p.lastWateredAt===day)throw new Conflict("check_soil_first")
+    if(!row.tasks.includes("water")||effective.lastSoilResult!=="dry"||effective.lastSoilCheckedAt!==day||effective.lastWateredAt===day)throw new Conflict("check_soil_first")
     p.nextCheckAt=toDateKey(addDays(now,nextSoilCheckAfterWatering({plant:p,room:s.room,weather})))
     p.lastWateredAt=day
     p.lastSoilResult=undefined
@@ -120,7 +120,11 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     const a=action.analysis,raw=a.rawResult
     if(a.plantId!==p.id||!raw)throw new Conflict("invalid_analysis")
     const result=classifyPlantCheckinResult(raw)
-    const active=followUps.find(f=>f.status==="scheduled"||f.status==="due")??row.photo
+    const pending=(f:State["followUps"][number])=>f.taskType==="add_photo"&&(f.status==="scheduled"||f.status==="due")
+    const active=followUps.filter(pending).sort((a,b)=>a.dueAt.localeCompare(b.dueAt))[0]??row.photo
+    const remaining=followUps.filter(f=>f.id!==active?.id).map(f=>
+      pending(f)&&active&&f.reason===active.reason&&f.dueAt.slice(0,10)===active.dueAt.slice(0,10)
+        ?{...f,status:"skipped" as const}:f)
     const reset=phase==="archived"
     const priorChecks=reset?[]:followUps
     const reason=reset?"stable":p.status==="needs_attention"&&(!active||active.reason==="stable")?"recovery_monitoring":active?.reason??"stable"
@@ -130,7 +134,7 @@ export function transition(input:State,action:Action,id:string,instant:Date,weat
     const task={...base,taskType:"add_photo" as const,completedPhotoIds:action.photo?[action.photo.id]:[]}
     if(reset&&result==="unclear"&&p.status!=="needs_attention")p.status="check_soon"
     s.followUps=[{...task,id:id+"-next",status:"scheduled",reason:next,dueAt:nextFollowUpDate(next,result,now)},
-      {...task,reason,result,status:"completed",dueAt:day,updatedAt:stamp},...followUps.filter(f=>f.id!==active?.id),...(reset&&active?[{...active,status:"skipped" as const}]:[])]
+      {...task,reason,result,status:"completed",dueAt:day,updatedAt:stamp},...remaining,...(reset&&active?[{...active,status:"skipped" as const}]:[])]
     if(action.photo){
       s.photos.splice(1,0,action.photo)
       if(result!=="unclear")s.baselineId=action.photo.id

@@ -146,3 +146,49 @@ test('P0 snapshot migration preserves history, rejects changed rollback',async()
  bundle.data[0].next.revision++
  assert.throws(()=>down(bundle))
 })
+test('P1 recorded watering wins over inconsistent dry card',()=>{
+ const s=soil(base(),'dry')
+ s.events.unshift({type:'watered',date})
+ const d=detail(s,now)
+ assert.equal(d.watered,date)
+ assert.equal(d.soilAdvice,null)
+ assert.equal(d.soil,null)
+ assert.equal(d.card.tasks.includes('water'),false)
+ assert.throws(()=>water(s),Conflict)
+ assert.equal(context(s,+now).watered,date)
+ assert.equal(s.plant.lastSoilResult,'dry')
+})
+test('P1 conflicting same-day reading blocks old water advice',()=>{
+ const s=soil(base(),'dry')
+ s.events.unshift({type:'soil_checked',date,result:'very_wet'})
+ const d=detail(s,now)
+ assert.equal(d.lastSoilCheck.result,'very_wet')
+ assert.equal(d.soilAdvice,null)
+ assert.equal(d.card.tasks.includes('water'),false)
+ assert.throws(()=>water(s),Conflict)
+})
+test('P1 duplicate recovery checks leave one next task, keep history',()=>{
+ const s=base()
+ const f={plantId:s.plant.id,reason:'after_repotting',taskType:'add_photo',createdAt:date,status:'due',dueAt:date}
+ s.followUps=[{...f,id:'a'},{...f,id:'b'},{...f,id:'done',status:'completed',result:'unclear'}]
+ const next=photo(s)
+ assert.equal(next.followUps.filter(t=>['scheduled','due'].includes(t.status)).length,1)
+ assert.equal(next.followUps.find(t=>t.id==='b').status,'skipped')
+ assert.equal(next.followUps.find(t=>t.id==='done').result,'unclear')
+ assert.deepEqual(feed([next],now).plants[0],detail(next,now).card)
+ assert.equal(s.followUps[1].status,'due')
+})
+test('P1 a backdated event cannot override a more recent check',()=>{
+ const s=soil(base(),'dry')
+ s.events.unshift({type:'soil_checked',date:toDateKey(addDays(now,-1)),result:'very_wet'})
+ assert.equal(detail(s,now).card.primaryAction,'water')
+ assert.equal(detail(s,now).lastSoilCheck.result,'dry')
+})
+test('P1 matching photo tasks on different dates are independent',()=>{
+ const s=base()
+ const f={plantId:s.plant.id,reason:'after_pruning',taskType:'add_photo',createdAt:date,status:'scheduled'}
+ s.followUps=[{...f,id:'later',dueAt:toDateKey(addDays(now,4))},{...f,id:'today',dueAt:date}]
+ const next=photo(s)
+ assert.equal(next.followUps.find(t=>t.id==='later').status,'scheduled')
+ assert.equal(next.followUps.some(t=>t.id==='today'),false)
+})
