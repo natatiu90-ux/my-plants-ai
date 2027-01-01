@@ -2,6 +2,19 @@
 type Row = Record<string,unknown>
 const row = (v:unknown):Row => v && typeof v === "object" && !Array.isArray(v) ? v as Row : {}
 const strings = (v:unknown) => Array.isArray(v) ? v : []
+// Match complete inspection requests only. Keep dates, negation, other symptoms
+// and multi-step advice distinct even when they mention the same leaf.
+function adviceKey(value:string){
+  const words=value.toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9]+/g," ").trim()
+  const check=words.replace(/^(?:проверь|проверьте|осмотри|осмотрите) /,"")
+  if(check!==words && (
+    /^(?:появились ли|есть ли) новые пятна на листьях$/.test(check) ||
+    /^на листьях (?:появились ли|есть ли) новые пятна$/.test(check) ||
+    /^листья на (?:наличие новых пятен|новые пятна)$/.test(check) ||
+    /^нет ли (?:на листьях новых пятен|новых пятен на листьях)$/.test(check)
+  ))return "inspect:leaves:new-spots"
+  return words
+}
 export function detailAdvice(input:unknown, language:string, hasPair:boolean) {
   const a=row(input), p=row(a.photoComparison)
   const locale=language==="ru"?"ru":"en", ru=locale==="ru"
@@ -36,11 +49,10 @@ export function detailAdvice(input:unknown, language:string, hasPair:boolean) {
       }
     }
   }
-  const normalize=(s:string)=>s.toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9]+/g," ").trim()
-  const seen=new Set([keyTakeaway||"",text(base.now),...strings(a.careRightNow).map(x=>text(row(x).action))].map(normalize))
+  const seen=new Set([keyTakeaway||"",text(base.now),...strings(a.careRightNow).map(x=>text(row(x).action??x))].map(adviceKey))
   const watch:string[]=[]
   for(const item of [base.watch,...strings(a.whatNotToDo)]){
-    const value=text(item), k=normalize(value)
+    const value=text(item), k=adviceKey(value)
     if(k&&!seen.has(k)){seen.add(k);watch.push(value)}
   }
   return {version:1,locale,source,keyTakeaway,watch}
